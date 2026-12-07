@@ -23,6 +23,7 @@ import serviceRoutes from './service.routes';
 import siteSettingsRoutes from './site-settings.routes';
 import emailRoutes from './email.routes';
 import surveysherpaRoutes from './surveysherpa.routes';
+import gowebsurveysRoutes from './gowebsurveys.routes';
 
 const router = Router();
 
@@ -50,6 +51,7 @@ router.use("/services", serviceRoutes);
 router.use("/settings", siteSettingsRoutes);
 router.use("/email", emailRoutes);
 router.use("/surveysherpa", surveysherpaRoutes);
+router.use("/gowebsurveys", gowebsurveysRoutes);
 
 export default router;
 

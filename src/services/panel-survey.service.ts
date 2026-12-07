@@ -31,7 +31,7 @@ type ListParams = {
   pageSize?: number;
   search?: string;
   providerId?: string;
-  source?: "all" | "sherpa" | "other";
+  source?: "all" | "sherpa" | "goweb" | "other";
   country?: string;
   surveyStatus?: PanelSurveyStatus;
   surveyAudience?: PanelSurveyAudience;
@@ -186,16 +186,27 @@ export const panelSurveyService = {
 
     const andClauses: Record<string, unknown>[] = [];
 
-    if (params.source === "sherpa" || params.source === "other") {
-      const sherpaCompanies = await SurveyCompany.find({
-        $or: [
-          { companyCode: { $regex: /^SURVEYSHERPA$/i } },
-          { companyName: { $regex: /sherpa/i } }
-        ]
-      })
-        .select("_id")
-        .lean();
+    if (params.source === "sherpa" || params.source === "goweb" || params.source === "other") {
+      const [sherpaCompanies, gowebCompanies] = await Promise.all([
+        SurveyCompany.find({
+          $or: [
+            { companyCode: { $regex: /^SURVEYSHERPA$/i } },
+            { companyName: { $regex: /sherpa/i } }
+          ]
+        })
+          .select("_id")
+          .lean(),
+        SurveyCompany.find({
+          $or: [
+            { companyCode: { $regex: /^GOWEB$/i } },
+            { companyName: { $regex: /goweb/i } }
+          ]
+        })
+          .select("_id")
+          .lean()
+      ]);
       const sherpaIds = sherpaCompanies.map((c) => c._id);
+      const gowebIds = gowebCompanies.map((c) => c._id);
 
       if (params.source === "sherpa") {
         andClauses.push({
@@ -204,11 +215,19 @@ export const panelSurveyService = {
             { surveyCode: { $regex: /^SS-/i } }
           ]
         });
+      } else if (params.source === "goweb") {
+        andClauses.push({
+          $or: [
+            ...(gowebIds.length > 0 ? [{ providerId: { $in: gowebIds } }] : []),
+            { surveyCode: { $regex: /^GWS-/i } }
+          ]
+        });
       } else {
-        if (sherpaIds.length > 0) {
-          andClauses.push({ providerId: { $nin: sherpaIds } });
+        const excludedIds = [...sherpaIds, ...gowebIds];
+        if (excludedIds.length > 0) {
+          andClauses.push({ providerId: { $nin: excludedIds } });
         }
-        andClauses.push({ surveyCode: { $not: /^SS-/i } });
+        andClauses.push({ surveyCode: { $not: /^(SS|GWS)-/i } });
       }
     }
 

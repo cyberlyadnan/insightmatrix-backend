@@ -61,7 +61,13 @@ const schema = Joi.object({
   GEOIP_API_URL: Joi.string().uri().default("http://ip-api.com/json"),
   /** SurveySherpa Suppliers API Integration */
   SURVEYSHERPA_API_BASE_URL: Joi.string().uri().default("https://api.surveysherpa.com"),
-  SURVEYSHERPA_ACCESS_KEY: Joi.string().allow("").default("uQHlvcU5MUjaosUeEBTPwsa0IEZi9Sth")
+  SURVEYSHERPA_ACCESS_KEY: Joi.string().allow("").default("uQHlvcU5MUjaosUeEBTPwsa0IEZi9Sth"),
+  /** GoWebSurveys Suppliers API Integration */
+  GOWEB_API_BASE_URL: Joi.string().uri().default("https://staging.gowebsurveys.com"),
+  GOWEB_API_KEY: Joi.string()
+    .allow("")
+    .default("EMApdaXc6UQkNWKmqC4G7zSR9yZx5YPwbgnrhvu8sTFeHVDf3B"),
+  GOWEB_PAYLOAD_ID: Joi.string().allow("").default("2045")
 }).unknown();
 
 const { value, error } = schema.validate(process.env);
