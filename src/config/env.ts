@@ -63,7 +63,7 @@ const schema = Joi.object({
   SURVEYSHERPA_API_BASE_URL: Joi.string().uri().default("https://api.surveysherpa.com"),
   SURVEYSHERPA_ACCESS_KEY: Joi.string().allow("").default("uQHlvcU5MUjaosUeEBTPwsa0IEZi9Sth"),
   /** GoWebSurveys Suppliers API Integration */
-  GOWEB_API_BASE_URL: Joi.string().uri().default("https://staging.gowebsurveys.com"),
+  GOWEB_API_BASE_URL: Joi.string().uri().default("https://api.gowebsurveys.com"),
   GOWEB_API_KEY: Joi.string()
     .allow("")
     .default("EMApdaXc6UQkNWKmqC4G7zSR9yZx5YPwbgnrhvu8sTFeHVDf3B"),

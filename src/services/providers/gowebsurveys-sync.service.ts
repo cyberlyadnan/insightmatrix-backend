@@ -201,9 +201,11 @@ export class GoWebSurveysSyncService {
   }
 
   /**
-   * Fetch all remote surveys from GoWebSurveys and augment with quotaStatus + local import status
+   * Fetch all remote surveys from GoWebSurveys and augment with local import status.
+   * Skips batch quotaStatus by default because GoWeb's quotaStatus endpoint takes ~8s+ per batch;
+   * individual survey inspection & live quota polling fetch full quota cells on demand.
    */
-  public async getRemoteSurveysWithLocalStatus(): Promise<{
+  public async getRemoteSurveysWithLocalStatus(includeQuotas = false): Promise<{
     surveys: GoWebRemoteSurveyWithStatus[];
     countries: Array<{ code: string; name: string }>;
   }> {
@@ -216,7 +218,7 @@ export class GoWebSurveysSyncService {
     const surveyIds = remoteSurveys.map((s) => String(s.surveyID)).filter(Boolean);
 
     const [quotaInfos, existing] = await Promise.all([
-      surveyIds.length > 0
+      includeQuotas && surveyIds.length > 0
         ? goWebSurveysService.getQuotaStatus(surveyIds).catch(() => [])
         : Promise.resolve([]),
       surveyIds.length > 0
@@ -455,38 +457,48 @@ export class GoWebSurveysSyncService {
     let failed = 0;
     const errors: string[] = [];
 
-    for (const remote of remoteSurveys) {
-      const idStr = String(remote.surveyID).trim();
-      try {
-        let regItem = regMap.get(idStr) ?? null;
-        if (!regItem?.SurveyEntryUrl) {
-          regItem = await this.registerEntryLinkForSurvey(idStr, options.callbackOrigin, 0);
-        }
+    const SYNC_CONCURRENCY = 8;
+    let cursor = 0;
+    const workers = Array.from(
+      { length: Math.min(SYNC_CONCURRENCY, Math.max(1, remoteSurveys.length)) },
+      async () => {
+        while (cursor < remoteSurveys.length) {
+          const idx = cursor++;
+          const remote = remoteSurveys[idx];
+          const idStr = String(remote.surveyID).trim();
+          try {
+            let regItem = regMap.get(idStr) ?? null;
+            if (!regItem?.SurveyEntryUrl) {
+              regItem = await this.registerEntryLinkForSurvey(idStr, options.callbackOrigin, 0);
+            }
 
-        let targeting: GoWebSurveyTargeting = {};
-        if (options.syncQualifications !== false) {
-          targeting = await goWebSurveysService
-            .getSurveyQualification(idStr)
-            .catch((): GoWebSurveyTargeting => ({}));
-        }
+            let targeting: GoWebSurveyTargeting = {};
+            if (options.syncQualifications !== false) {
+              targeting = await goWebSurveysService
+                .getSurveyQualification(idStr)
+                .catch((): GoWebSurveyTargeting => ({}));
+            }
 
-        const res = await this.upsertPanelSurvey(
-          remote,
-          providerId,
-          regItem,
-          targeting,
-          quotaMap.get(idStr),
-          options
-        );
-        if (res.isNew) created += 1;
-        else updated += 1;
-      } catch (err: unknown) {
-        failed += 1;
-        const msg = err instanceof Error ? err.message : String(err);
-        errors.push(`Survey ${idStr}: ${msg}`);
-        logger.error(`GoWebSurveys sync error for survey ${idStr}: ${msg}`);
+            const res = await this.upsertPanelSurvey(
+              remote,
+              providerId,
+              regItem,
+              targeting,
+              quotaMap.get(idStr),
+              options
+            );
+            if (res.isNew) created += 1;
+            else updated += 1;
+          } catch (err: unknown) {
+            failed += 1;
+            const msg = err instanceof Error ? err.message : String(err);
+            errors.push(`Survey ${idStr}: ${msg}`);
+            logger.error(`GoWebSurveys sync error for survey ${idStr}: ${msg}`);
+          }
+        }
       }
-    }
+    );
+    await Promise.all(workers);
 
     return {
       totalRemote: remoteSurveys.length,

@@ -16,6 +16,19 @@ import type {
 
 const DEFAULT_DEFINITIONS_LIST =
   "getCountry,getLanguages,getSurveyStatus,getRedirectStatus,getStudytype,getDevicetype";
+const REQUEST_TIMEOUT_MS = 15_000;
+const QUOTA_BATCH_CONCURRENCY = 5;
+
+function isEmptyInventoryMessage(message?: string): boolean {
+  const msg = String(message ?? "").toLowerCase();
+  return (
+    msg.includes("no survey") ||
+    msg.includes("currently no") ||
+    msg.includes("no record") ||
+    msg.includes("no data") ||
+    msg.includes("not found")
+  );
+}
 
 export class GoWebSurveysService {
   private apiKey: string;
@@ -25,7 +38,7 @@ export class GoWebSurveysService {
   private profileQuestionsCache: { data: GoWebProfileQuestion[]; expiresAt: number } | null = null;
 
   constructor(apiKey?: string, payloadId?: string, baseUrl?: string) {
-    this.baseUrl = (baseUrl || env.GOWEB_API_BASE_URL || "https://staging.gowebsurveys.com").replace(
+    this.baseUrl = (baseUrl || env.GOWEB_API_BASE_URL || "https://api.gowebsurveys.com").replace(
       /\/$/,
       ""
     );
@@ -57,7 +70,7 @@ export class GoWebSurveysService {
 
   private async request<T extends GoWebApiEnvelope>(
     path: string,
-    options: { method?: "GET" | "POST"; body?: unknown } = {}
+    options: { method?: "GET" | "POST"; body?: unknown; allowEmptyStatusZero?: boolean } = {}
   ): Promise<T> {
     const url = `${this.baseUrl}${path}`;
     const method = options.method || "GET";
@@ -68,13 +81,26 @@ export class GoWebSurveysService {
       Accept: "application/json"
     };
 
-    const init: RequestInit = { method, headers };
+    const init: RequestInit = {
+      method,
+      headers,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    };
     if (method === "POST") {
       headers["Content-Type"] = "application/json";
       init.body = JSON.stringify(options.body ?? {});
     }
 
-    const res = await fetch(url, init);
+    let res: Response;
+    try {
+      res = await fetch(url, init);
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === "TimeoutError") {
+        throw new Error(`GoWebSurveys request timed out after ${REQUEST_TIMEOUT_MS / 1000}s`);
+      }
+      throw err;
+    }
+
     const text = await res.text();
     let json: T | null = null;
     try {
@@ -94,6 +120,9 @@ export class GoWebSurveysService {
     }
 
     if (json.apiStatus !== undefined && Number(json.apiStatus) !== 1) {
+      if (options.allowEmptyStatusZero && res.ok && isEmptyInventoryMessage(json.apiMessages)) {
+        return json;
+      }
       throw new Error(json.apiMessages || "GoWebSurveys API returned an error");
     }
 
@@ -110,19 +139,39 @@ export class GoWebSurveysService {
     definitions: GoWebDefinitions;
   }> {
     try {
-      const definitions = await this.getDefinitions();
-      let validKey = true;
-      let surveyCount = 0;
-      let message = "Connected to GoWebSurveys Suppliers API";
+      const [defsResult, surveysResult] = await Promise.allSettled([
+        this.getDefinitions(),
+        this.getActiveSurveys()
+      ]);
 
-      try {
-        const surveys = await this.getActiveSurveys();
-        surveyCount = surveys.length;
-      } catch (err: unknown) {
-        const errMsg = err instanceof Error ? err.message : String(err);
-        validKey = false;
-        message = `Definitions reachable, but survey auth failed: ${errMsg}`;
+      if (defsResult.status === "rejected" && surveysResult.status === "rejected") {
+        const msg =
+          surveysResult.reason instanceof Error
+            ? surveysResult.reason.message
+            : String(surveysResult.reason);
+        return {
+          connected: false,
+          validKey: false,
+          message: msg,
+          countryCount: 0,
+          languageCount: 0,
+          surveyCount: 0,
+          definitions: {}
+        };
       }
+
+      const definitions = defsResult.status === "fulfilled" ? defsResult.value : {};
+      const validKey = surveysResult.status === "fulfilled";
+      const surveyCount = validKey ? surveysResult.value.length : 0;
+      const message = validKey
+        ? surveyCount === 0
+          ? "Connected to GoWebSurveys exchange (0 active surveys available)"
+          : "Connected to GoWebSurveys Suppliers API"
+        : `Definitions reachable, but survey auth failed: ${
+            surveysResult.reason instanceof Error
+              ? surveysResult.reason.message
+              : String(surveysResult.reason)
+          }`;
 
       return {
         connected: true,
@@ -200,7 +249,7 @@ export class GoWebSurveysService {
   public async getActiveSurveys(): Promise<GoWebSurveySummary[]> {
     const res = await this.request<GoWebApiEnvelope & { surveys?: GoWebSurveySummary[] }>(
       "/suppliers/v2/surveys",
-      { method: "GET" }
+      { method: "GET", allowEmptyStatusZero: true }
     );
     return Array.isArray(res.surveys) ? res.surveys : [];
   }
@@ -210,7 +259,8 @@ export class GoWebSurveysService {
       GoWebApiEnvelope & { targeting?: GoWebSurveyTargeting | unknown[] }
     >("/suppliers/v2/getQualification", {
       method: "POST",
-      body: { surveyID: Number(surveyId) || surveyId }
+      body: { surveyID: Number(surveyId) || surveyId },
+      allowEmptyStatusZero: true
     });
 
     if (res.targeting && !Array.isArray(res.targeting) && typeof res.targeting === "object") {
@@ -220,7 +270,7 @@ export class GoWebSurveysService {
   }
 
   /**
-   * Fetch quota & status for up to N surveys (automatically chunked in batches of 25 per API limit).
+   * Fetch quota & status for up to N surveys (chunked in batches of 25 with bounded parallelism).
    */
   public async getQuotaStatus(
     surveyIds: Array<number | string>
@@ -230,17 +280,30 @@ export class GoWebSurveysService {
     );
     if (cleanIds.length === 0) return [];
 
-    const results: GoWebSurveyQuotaInfo[] = [];
+    const batches: string[][] = [];
     for (let i = 0; i < cleanIds.length; i += 25) {
-      const batch = cleanIds.slice(i, i + 25);
-      const res = await this.request<
-        GoWebApiEnvelope & { surveyInfo?: GoWebSurveyQuotaInfo[] }
-      >("/suppliers/v2/quotaStatus", {
-        method: "POST",
-        body: { surveyIDs: batch.join(",") }
-      });
-      if (Array.isArray(res.surveyInfo)) {
-        results.push(...res.surveyInfo);
+      batches.push(cleanIds.slice(i, i + 25));
+    }
+
+    const results: GoWebSurveyQuotaInfo[] = [];
+    for (let i = 0; i < batches.length; i += QUOTA_BATCH_CONCURRENCY) {
+      const slice = batches.slice(i, i + QUOTA_BATCH_CONCURRENCY);
+      const responses = await Promise.all(
+        slice.map((batch) =>
+          this.request<GoWebApiEnvelope & { surveyInfo?: GoWebSurveyQuotaInfo[] }>(
+            "/suppliers/v2/quotaStatus",
+            {
+              method: "POST",
+              body: { surveyIDs: batch.join(",") },
+              allowEmptyStatusZero: true
+            }
+          )
+        )
+      );
+      for (const res of responses) {
+        if (Array.isArray(res.surveyInfo)) {
+          results.push(...res.surveyInfo);
+        }
       }
     }
     return results;
@@ -273,23 +336,29 @@ export class GoWebSurveysService {
     inputs: GoWebRegisterInput[]
   ): Promise<GoWebRegisterResultItem[]> {
     if (inputs.length === 0) return [];
-    const res = await this.request<
-      GoWebApiEnvelope & { surveyInfo?: GoWebRegisterResultItem[] }
-    >("/suppliers/v2/registerMultiple", {
-      method: "POST",
-      body: {
-        Surveys: inputs.map((item) => ({
-          surveyID: Number(item.surveyID) || item.surveyID,
-          SuccessLink: item.SuccessLink,
-          disQualifiedLink: item.disQualifiedLink,
-          TermLink: item.TermLink,
-          OverQuotaLink: item.OverQuotaLink,
-          useStaticLink: item.useStaticLink ?? 0
-        }))
+    const results: GoWebRegisterResultItem[] = [];
+    for (let i = 0; i < inputs.length; i += 100) {
+      const chunk = inputs.slice(i, i + 100);
+      const res = await this.request<
+        GoWebApiEnvelope & { surveyInfo?: GoWebRegisterResultItem[] }
+      >("/suppliers/v2/registerMultiple", {
+        method: "POST",
+        body: {
+          Surveys: chunk.map((item) => ({
+            surveyID: Number(item.surveyID) || item.surveyID,
+            SuccessLink: item.SuccessLink,
+            disQualifiedLink: item.disQualifiedLink,
+            TermLink: item.TermLink,
+            OverQuotaLink: item.OverQuotaLink,
+            useStaticLink: item.useStaticLink ?? 0
+          }))
+        }
+      });
+      if (Array.isArray(res.surveyInfo)) {
+        results.push(...res.surveyInfo);
       }
-    });
-
-    return Array.isArray(res.surveyInfo) ? res.surveyInfo : [];
+    }
+    return results;
   }
 
   public async reconcileList(surveyId: number | string): Promise<GoWebReconcileResponse> {
@@ -301,7 +370,8 @@ export class GoWebSurveysService {
       }
     >("/suppliers/v2/reconcileList", {
       method: "POST",
-      body: { surveyID: Number(surveyId) || surveyId }
+      body: { surveyID: Number(surveyId) || surveyId },
+      allowEmptyStatusZero: true
     });
 
     let records: GoWebReconcileItem[] = [];
