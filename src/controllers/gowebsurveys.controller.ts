@@ -231,11 +231,12 @@ export const importSingleGoWebSurvey = asyncHandler(async (req, res) => {
 });
 
 /**
- * Sync all active GoWebSurveys studies into InsightMatrix PanelSurvey
+ * Import explicitly selected GoWebSurveys studies into InsightMatrix PanelSurvey
  */
-export const postSyncAllGoWebSurveys = asyncHandler(async (req, res) => {
-  const { autoActivate, syncQualifications, defaultStatus, surveyAudience, callbackOrigin } =
+export const postImportSelectedGoWebSurveys = asyncHandler(async (req, res) => {
+  const { surveyIds, autoActivate, syncQualifications, defaultStatus, surveyAudience, callbackOrigin } =
     req.body as {
+      surveyIds?: Array<string | number>;
       autoActivate?: boolean;
       syncQualifications?: boolean;
       defaultStatus?: "draft" | "active" | "paused";
@@ -243,7 +244,66 @@ export const postSyncAllGoWebSurveys = asyncHandler(async (req, res) => {
       callbackOrigin?: string;
     };
 
-  const result = await goWebSurveysSyncService.syncAllSurveys({
+  if (!Array.isArray(surveyIds) || surveyIds.length === 0) {
+    throw new ApiError(400, "Select at least one GoWebSurveys study ID to import");
+  }
+
+  const result = await goWebSurveysSyncService.syncSelectedSurveys(surveyIds, {
+    autoActivate: Boolean(autoActivate),
+    syncQualifications: syncQualifications !== false,
+    defaultStatus,
+    surveyAudience: surveyAudience || "internal",
+    callbackOrigin
+  });
+
+  sendResponse(res, {
+    statusCode: 200,
+    message: `Imported selected surveys: ${result.created} created, ${result.updated} updated${
+      result.failed ? `, ${result.failed} failed` : ""
+    }`,
+    data: result
+  });
+});
+
+/**
+ * Remove a manually imported GoWebSurveys study from InsightMatrix PanelSurvey
+ */
+export const deleteImportedGoWebSurvey = asyncHandler(async (req, res) => {
+  const surveyId = String(req.params.id ?? "").trim();
+  if (!surveyId) throw new ApiError(400, "Valid survey ID is required");
+
+  const result = await goWebSurveysSyncService.removeImportedSurvey(surveyId);
+  sendResponse(res, {
+    statusCode: 200,
+    message: result.removed
+      ? `Removed GoWebSurveys #${surveyId} from platform catalog`
+      : `GoWebSurveys #${surveyId} was not found in platform catalog`,
+    data: result
+  });
+});
+
+/**
+ * Sync selected GoWebSurveys studies (blind bulk sync-all is disabled to avoid mass auto-imports)
+ */
+export const postSyncAllGoWebSurveys = asyncHandler(async (req, res) => {
+  const { surveyIds, autoActivate, syncQualifications, defaultStatus, surveyAudience, callbackOrigin } =
+    req.body as {
+      surveyIds?: Array<string | number>;
+      autoActivate?: boolean;
+      syncQualifications?: boolean;
+      defaultStatus?: "draft" | "active" | "paused";
+      surveyAudience?: "public" | "internal" | "private";
+      callbackOrigin?: string;
+    };
+
+  if (!Array.isArray(surveyIds) || surveyIds.length === 0) {
+    throw new ApiError(
+      400,
+      "Bulk auto-sync is disabled. Select specific surveys manually to import."
+    );
+  }
+
+  const result = await goWebSurveysSyncService.syncSelectedSurveys(surveyIds, {
     autoActivate: Boolean(autoActivate),
     syncQualifications: syncQualifications !== false,
     defaultStatus,

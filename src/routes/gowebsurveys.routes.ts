@@ -2,6 +2,7 @@ import { Router } from "express";
 import { ROLES } from "../constants/roles";
 import { authenticate, authorize } from "../middleware/auth.middleware";
 import {
+  deleteImportedGoWebSurvey,
   getGoWebSurveysDefinitions,
   getGoWebSurveysDetails,
   getGoWebSurveysProfileQuestions,
@@ -12,6 +13,7 @@ import {
   importSingleGoWebSurvey,
   postGoWebSurveysCredentials,
   postGoWebSurveysProfileAnswers,
+  postImportSelectedGoWebSurveys,
   postRegisterGoWebSurveysEntryLink,
   postSyncAllGoWebSurveys
 } from "../controllers/gowebsurveys.controller";
@@ -32,6 +34,8 @@ router.get("/surveys/:id/quotas", getGoWebSurveysQuotaStatus);
 router.post("/surveys/:id/register", postRegisterGoWebSurveysEntryLink);
 router.get("/surveys/:id/reconcile", getGoWebSurveysReconcile);
 router.post("/surveys/:id/import", importSingleGoWebSurvey);
+router.delete("/surveys/:id/import", deleteImportedGoWebSurvey);
+router.post("/import-selected", postImportSelectedGoWebSurveys);
 router.post("/sync", postSyncAllGoWebSurveys);
 
 export default router;

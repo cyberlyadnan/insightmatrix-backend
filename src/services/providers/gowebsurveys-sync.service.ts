@@ -3,6 +3,7 @@ import { env } from "../../config/env";
 import { logger } from "../../config/logger";
 import { PanelSurvey } from "../../models/PanelSurvey";
 import { SurveyCompany } from "../../models/SurveyCompany";
+import { VendorSurveyAllocation } from "../../models/VendorSurveyAllocation";
 import type {
   GoWebDefinitions,
   GoWebQuotaCell,
@@ -422,11 +423,69 @@ export class GoWebSurveysSyncService {
   }
 
   /**
+   * Import only the explicitly selected GoWebSurveys IDs into PanelSurvey
+   */
+  public async syncSelectedSurveys(
+    surveyIds: Array<string | number>,
+    options: GoWebSyncOptions = {}
+  ): Promise<GoWebSyncResult> {
+    const selectedSet = new Set(surveyIds.map((id) => String(id).trim()).filter(Boolean));
+    if (selectedSet.size === 0) {
+      return { totalRemote: 0, created: 0, updated: 0, failed: 0, errors: [] };
+    }
+
+    const providerId = await this.ensureGoWebSurveysCompany();
+    const allRemote = await goWebSurveysService.getActiveSurveys();
+    const remoteSurveys = allRemote.filter((s) => selectedSet.has(String(s.surveyID).trim()));
+    return this.syncRemoteSubset(remoteSurveys, providerId, options);
+  }
+
+  /**
    * Sync all active GoWebSurveys studies into PanelSurvey
    */
   public async syncAllSurveys(options: GoWebSyncOptions = {}): Promise<GoWebSyncResult> {
     const providerId = await this.ensureGoWebSurveysCompany();
     const remoteSurveys = await goWebSurveysService.getActiveSurveys();
+    return this.syncRemoteSubset(remoteSurveys, providerId, options);
+  }
+
+  /**
+   * Remove an imported GoWebSurveys study and its vendor allocations from local IMX catalog
+   */
+  public async removeImportedSurvey(
+    surveyId: number | string
+  ): Promise<{ removed: boolean; deletedAllocations: number }> {
+    const idStr = String(surveyId).trim();
+    const providerId = await this.ensureGoWebSurveysCompany();
+    const doc = await PanelSurvey.findOne({
+      $or: [
+        { providerId, externalSurveyId: idStr },
+        { surveyCode: `GWS-${idStr}`.toUpperCase() }
+      ]
+    })
+      .select("_id")
+      .lean();
+
+    if (!doc) {
+      return { removed: false, deletedAllocations: 0 };
+    }
+
+    const [allocRes] = await Promise.all([
+      VendorSurveyAllocation.deleteMany({ panelSurveyId: doc._id }),
+      PanelSurvey.deleteOne({ _id: doc._id })
+    ]);
+
+    return {
+      removed: true,
+      deletedAllocations: allocRes.deletedCount ?? 0
+    };
+  }
+
+  private async syncRemoteSubset(
+    remoteSurveys: GoWebSurveySummary[],
+    providerId: Types.ObjectId,
+    options: GoWebSyncOptions = {}
+  ): Promise<GoWebSyncResult> {
     const surveyIds = remoteSurveys.map((s) => String(s.surveyID)).filter(Boolean);
 
     const [quotaInfos, registerResults] = await Promise.all([
