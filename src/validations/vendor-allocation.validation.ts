@@ -25,7 +25,9 @@ export const vendorAllocationIdParamsSchema = Joi.object({
   params: Joi.object({
     id: Joi.string().hex().length(24).required()
   }).required(),
-  query: emptyObject
+  query: Joi.object({
+    force: Joi.string().valid("true", "false").optional()
+  }).required()
 });
 
 const allocationBodyFields = {

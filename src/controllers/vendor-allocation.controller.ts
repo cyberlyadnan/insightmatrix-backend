@@ -79,7 +79,8 @@ export const closeVendorAllocation = asyncHandler(async (req, res) => {
 });
 
 export const deleteVendorAllocation = asyncHandler(async (req, res) => {
-  await vendorAllocationService.remove(req.params.id);
+  const force = req.query.force === "true";
+  await vendorAllocationService.remove(req.params.id, force);
   sendResponse(res, { message: "Allocation removed" });
 });
 

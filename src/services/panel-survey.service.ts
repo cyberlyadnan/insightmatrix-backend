@@ -3,6 +3,7 @@ import { escapeRegex } from '../utils/escape-regex';
 import { logger } from '../config/logger';
 import { SurveyCompany } from '../models/SurveyCompany';
 import { PanelSurvey } from '../models/PanelSurvey';
+import { VendorSurveyAllocation } from '../models/VendorSurveyAllocation';
 import { panelSurveyRepository, type PanelSurveyFilter } from '../repositories/panel-survey.repository';
 import type { PanelSurveyAudience, PanelSurveyStatus } from '../constants/panel-survey';
 import {
@@ -366,5 +367,6 @@ export const panelSurveyService = {
   deleteById: async (id: string) => {
     const doc = await panelSurveyRepository.deleteById(id);
     if (!doc) throw new ApiError(404, "Survey not found");
+    await VendorSurveyAllocation.deleteMany({ panelSurveyId: doc._id });
   }
 };

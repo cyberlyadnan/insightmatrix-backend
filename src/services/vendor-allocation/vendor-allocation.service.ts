@@ -204,10 +204,10 @@ export const vendorAllocationService = {
     return this.setStatus(id, "closed", updatedBy);
   },
 
-  async remove(id: string) {
+  async remove(id: string, force = false) {
     const doc = await vendorAllocationRepository.findById(id);
     if (!doc) throw new ApiError(404, "Allocation not found");
-    if ((doc.startedCount ?? 0) > 0) {
+    if (!force && (doc.startedCount ?? 0) > 0) {
       throw new ApiError(
         400,
         "Cannot delete allocation with recorded sessions. Close it instead."

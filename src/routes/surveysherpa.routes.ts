@@ -2,6 +2,7 @@ import { Router } from "express";
 import { authenticate, authorize } from "../middleware/auth.middleware";
 import { ROLES } from "../constants/roles";
 import {
+  deleteImportedSurvey,
   getSurveySherpaDefinitions,
   getSurveySherpaQualifications,
   getSurveySherpaRemoteSurveys,
@@ -26,6 +27,7 @@ router.get("/surveys", getSurveySherpaRemoteSurveys);
 router.get("/surveys/:id", getSurveySherpaSurveyDetails);
 router.get("/surveys/:id/stats", getSurveySherpaSurveyStats);
 router.post("/surveys/:id/import", importSingleSurvey);
+router.delete("/surveys/:id/import", deleteImportedSurvey);
 router.post("/sync", postSyncAllSurveys);
 
 export default router;

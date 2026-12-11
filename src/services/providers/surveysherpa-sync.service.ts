@@ -1,6 +1,7 @@
 import { Types } from "mongoose";
 import { SurveyCompany } from "../../models/SurveyCompany";
 import { PanelSurvey } from "../../models/PanelSurvey";
+import { VendorSurveyAllocation } from "../../models/VendorSurveyAllocation";
 import { logger } from "../../config/logger";
 import { surveySherpaService } from "./surveysherpa.service";
 import type {
@@ -386,6 +387,38 @@ export class SurveySherpaSyncService {
     }
 
     return { stats, updated: false };
+  }
+
+  /**
+   * Remove an imported SurveySherpa survey and its vendor allocations from local IMX catalog
+   */
+  public async removeImportedSurvey(
+    surveyId: number
+  ): Promise<{ removed: boolean; deletedAllocations: number }> {
+    const idStr = String(surveyId).trim();
+    const providerId = await this.ensureSurveySherpaCompany();
+    const doc = await PanelSurvey.findOne({
+      $or: [
+        { providerId, externalSurveyId: idStr },
+        { surveyCode: `SS-${idStr}`.toUpperCase() }
+      ]
+    })
+      .select("_id")
+      .lean();
+
+    if (!doc) {
+      return { removed: false, deletedAllocations: 0 };
+    }
+
+    const [allocRes] = await Promise.all([
+      VendorSurveyAllocation.deleteMany({ panelSurveyId: doc._id }),
+      PanelSurvey.deleteOne({ _id: doc._id })
+    ]);
+
+    return {
+      removed: true,
+      deletedAllocations: allocRes.deletedCount ?? 0
+    };
   }
 }
 

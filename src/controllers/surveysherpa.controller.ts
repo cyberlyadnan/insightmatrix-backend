@@ -146,6 +146,23 @@ export const importSingleSurvey = asyncHandler(async (req, res) => {
 });
 
 /**
+ * Remove an imported SurveySherpa survey from InsightMatrix PanelSurvey
+ */
+export const deleteImportedSurvey = asyncHandler(async (req, res) => {
+  const surveyId = Number(req.params.id);
+  if (!surveyId) throw new ApiError(400, "Valid survey ID is required");
+
+  const result = await surveySherpaSyncService.removeImportedSurvey(surveyId);
+  sendResponse(res, {
+    statusCode: 200,
+    message: result.removed
+      ? `Removed SurveySherpa #${surveyId} from platform catalog`
+      : `SurveySherpa #${surveyId} was not found in platform catalog`,
+    data: result
+  });
+});
+
+/**
  * Trigger sync of all surveys from SurveySherpa
  */
 export const postSyncAllSurveys = asyncHandler(async (req, res) => {
