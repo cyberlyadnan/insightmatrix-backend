@@ -1,7 +1,6 @@
 import { Types } from "mongoose";
 import { ApiError } from "../../utils/ApiError";
 import { PanelSurvey } from "../../models/PanelSurvey";
-import { vendorAllocationRepository } from "../../repositories/vendor-allocation.repository";
 import { VendorSurveyAllocation } from "../../models/VendorSurveyAllocation";
 
 export function computeLiveRemainingQuota(
@@ -19,41 +18,39 @@ export function computeRates(startedCount: number, completedCount: number) {
 }
 
 /**
- * Validates that new/updated allocation quota fits within survey remaining quota
- * without modifying PanelSurvey.remainingQuota (additive extension only).
+ * Allocations are independent vendor caps, not reservations of survey places.
+ * Only outstanding completes must fit within the shared survey remaining quota.
  */
 export async function validateAllocationQuotaAgainstSurvey(
   panelSurveyId: string,
   requestedQuota: number,
-  excludeAllocationId?: string
-): Promise<{ surveyRemainingQuota: number; otherAllocated: number }> {
+  completedCount = 0
+): Promise<{ surveyRemainingQuota: number }> {
   if (!Types.ObjectId.isValid(panelSurveyId)) {
     throw new ApiError(400, "Invalid panel survey id");
   }
-  if (!Number.isFinite(requestedQuota) || requestedQuota < 1) {
+  if (!Number.isInteger(requestedQuota) || requestedQuota < 1) {
     throw new ApiError(400, "allocatedQuota must be at least 1");
   }
 
   const survey = await PanelSurvey.findById(panelSurveyId).select("remainingQuota surveyStatus").lean();
   if (!survey) throw new ApiError(404, "Panel survey not found");
 
-  const sid = new Types.ObjectId(panelSurveyId);
-  const exclude = excludeAllocationId && Types.ObjectId.isValid(excludeAllocationId)
-    ? new Types.ObjectId(excludeAllocationId)
-    : undefined;
-
-  const otherAllocated = await vendorAllocationRepository.sumAllocatedQuotaForSurvey(sid, exclude);
   const surveyRemaining = Number(survey.remainingQuota ?? 0);
+  if (requestedQuota < completedCount) {
+    throw new ApiError(400, "Allocated quota cannot be less than completed responses");
+  }
+  const requestedRemaining = computeLiveRemainingQuota(requestedQuota, completedCount);
 
-  if (otherAllocated + requestedQuota > surveyRemaining) {
+  if (requestedRemaining > surveyRemaining) {
     throw new ApiError(
       400,
       `Allocation quota exceeds survey remaining quota. Survey has ${surveyRemaining} remaining; ` +
-        `${otherAllocated} already assigned to active/paused allocations.`
+        `this allocation requests ${requestedRemaining} remaining completes.`
     );
   }
 
-  return { surveyRemainingQuota: surveyRemaining, otherAllocated };
+  return { surveyRemainingQuota: surveyRemaining };
 }
 
 export async function refreshAllocationQuotaFields(allocationId: Types.ObjectId) {

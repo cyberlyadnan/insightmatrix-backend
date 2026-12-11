@@ -125,7 +125,7 @@ export const vendorAllocationService = {
       await validateAllocationQuotaAgainstSurvey(
         String(existing.panelSurveyId?._id ?? existing.panelSurveyId),
         payload.allocatedQuota,
-        id
+        Number(existing.completedCount ?? 0)
       );
       update.allocatedQuota = payload.allocatedQuota;
       update.liveRemainingQuota = computeLiveRemainingQuota(
