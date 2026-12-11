@@ -3,8 +3,10 @@ import { ROLES } from "../constants/roles";
 import { authenticate, authorize } from "../middleware/auth.middleware";
 import { validate } from "../middleware/validate.middleware";
 import {
+  batchDeleteVendorAllocations,
   closeVendorAllocation,
   createVendorAllocation,
+  createVendorAllocationsBatch,
   deleteVendorAllocation,
   getVendorAllocation,
   getVendorAllocationAnalytics,
@@ -14,7 +16,9 @@ import {
   updateVendorAllocation
 } from "../controllers/vendor-allocation.controller";
 import {
+  batchDeleteVendorAllocationsSchema,
   createVendorAllocationSchema,
+  createVendorAllocationsBatchSchema,
   listVendorAllocationsSchema,
   updateVendorAllocationSchema,
   vendorAllocationIdParamsSchema
@@ -27,6 +31,12 @@ router.use(authorize(ROLES.ADMIN, ROLES.SURVEY_MANAGER));
 
 router.get("/", validate(listVendorAllocationsSchema), listVendorAllocations);
 router.post("/", validate(createVendorAllocationSchema), createVendorAllocation);
+router.post("/batch", validate(createVendorAllocationsBatchSchema), createVendorAllocationsBatch);
+router.post(
+  "/batch-delete",
+  validate(batchDeleteVendorAllocationsSchema),
+  batchDeleteVendorAllocations
+);
 router.get("/:id", validate(vendorAllocationIdParamsSchema), getVendorAllocation);
 router.get(
   "/:id/analytics",

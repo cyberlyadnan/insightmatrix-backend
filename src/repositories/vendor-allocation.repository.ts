@@ -119,6 +119,15 @@ export const vendorAllocationRepository = {
 
     const agg = await VendorSurveyAllocation.aggregate<{ total: number }>([
       { $match: match },
+      {
+        $lookup: {
+          from: "vendors",
+          localField: "vendorId",
+          foreignField: "_id",
+          as: "vendorDoc"
+        }
+      },
+      { $match: { "vendorDoc.0": { $exists: true } } },
       { $group: { _id: null, total: { $sum: "$allocatedQuota" } } }
     ]);
     return agg[0]?.total ?? 0;

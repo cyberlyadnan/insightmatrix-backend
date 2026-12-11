@@ -145,6 +145,14 @@ export const paramsIdSchema = Joi.object({
   query: Joi.object({}).required()
 });
 
+export const batchDeletePanelSurveysSchema = Joi.object({
+  body: Joi.object({
+    ids: Joi.array().items(Joi.string().hex().length(24)).min(1).max(2000).required()
+  }).required(),
+  params: Joi.object({}).required(),
+  query: Joi.object({}).required()
+});
+
 export const panelSurveyRoutingEventSchema = Joi.object({
   body: Joi.object({
     eventType: Joi.string()

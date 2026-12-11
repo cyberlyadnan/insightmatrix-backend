@@ -3,6 +3,7 @@ import { ApiError } from "../utils/ApiError";
 import { hashPassword } from "../utils/password";
 import { generateNextVendorCode } from "../utils/vendor-code";
 import { VendorRefreshToken } from "../models/VendorRefreshToken";
+import { VendorSurveyAllocation } from "../models/VendorSurveyAllocation";
 import { vendorRepository, type VendorFilter } from "../repositories/vendor.repository";
 import type { VendorStatus } from "../constants/vendor";
 import type { VendorCallbackUrls } from "../types/vendor-callback";
@@ -198,6 +199,10 @@ export const vendorService = {
   deleteById: async (id: string) => {
     const doc = await vendorRepository.deleteById(id);
     if (!doc) throw new ApiError(404, "Vendor not found");
+    await Promise.all([
+      VendorSurveyAllocation.deleteMany({ vendorId: doc._id }),
+      VendorRefreshToken.deleteMany({ vendorId: doc._id })
+    ]);
     return doc;
   }
 };

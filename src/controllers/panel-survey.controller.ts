@@ -109,6 +109,15 @@ export const deletePanelSurvey = asyncHandler(async (req, res) => {
   sendResponse(res, { message: "Survey deleted" });
 });
 
+export const batchDeletePanelSurveys = asyncHandler(async (req, res) => {
+  const { ids } = req.body as { ids: string[] };
+  const result = await panelSurveyService.deleteManyByIds(ids);
+  sendResponse(res, {
+    message: `Deleted ${result.deleted} survey(s)`,
+    data: result
+  });
+});
+
 /** Upsert built-in demo panel surveys (dev/QA). Admin or survey_manager only. */
 export const seedDemoPanelSurveys = asyncHandler(async (_req, res) => {
   const result = await executePanelSurveySeed();

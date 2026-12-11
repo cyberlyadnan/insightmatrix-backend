@@ -153,3 +153,20 @@ export const vendorLiveInventoryQuerySchema = Joi.object({
     country: Joi.string().trim().max(16).allow("")
   }).required()
 });
+
+export const createVendorAllocationsBatchSchema = Joi.object({
+  body: Joi.object({
+    allocations: Joi.array().items(Joi.object(allocationBodyFields)).min(1).max(2000).required()
+  }).required(),
+  params: emptyObject,
+  query: emptyObject
+});
+
+export const batchDeleteVendorAllocationsSchema = Joi.object({
+  body: Joi.object({
+    ids: Joi.array().items(Joi.string().hex().length(24)).min(1).max(2000).required(),
+    force: Joi.boolean().optional()
+  }).required(),
+  params: emptyObject,
+  query: emptyObject
+});

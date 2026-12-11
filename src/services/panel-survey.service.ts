@@ -368,5 +368,18 @@ export const panelSurveyService = {
     const doc = await panelSurveyRepository.deleteById(id);
     if (!doc) throw new ApiError(404, "Survey not found");
     await VendorSurveyAllocation.deleteMany({ panelSurveyId: doc._id });
+  },
+
+  deleteManyByIds: async (ids: string[]) => {
+    const validIds = Array.from(new Set(ids.map((id) => id.trim()).filter(Boolean)));
+    if (validIds.length === 0) return { deleted: 0, deletedAllocations: 0 };
+    const [surveyRes, allocRes] = await Promise.all([
+      PanelSurvey.deleteMany({ _id: { $in: validIds } }),
+      VendorSurveyAllocation.deleteMany({ panelSurveyId: { $in: validIds } })
+    ]);
+    return {
+      deleted: surveyRes.deletedCount ?? 0,
+      deletedAllocations: allocRes.deletedCount ?? 0
+    };
   }
 };

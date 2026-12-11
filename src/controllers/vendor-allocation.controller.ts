@@ -43,6 +43,66 @@ export const createVendorAllocation = asyncHandler(async (req, res) => {
   });
 });
 
+export const createVendorAllocationsBatch = asyncHandler(async (req, res) => {
+  const { allocations } = req.body as {
+    allocations: Array<Parameters<typeof vendorAllocationService.create>[0]>;
+  };
+  const created: Record<string, unknown>[] = [];
+  const errors: string[] = [];
+
+  for (const item of allocations) {
+    try {
+      const doc = await vendorAllocationService.create({
+        ...item,
+        createdBy: req.user._id
+      });
+      if (doc) {
+        created.push(mapAllocationListItem(doc as Record<string, unknown>));
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      errors.push(`${item.panelSurveyId}: ${msg}`);
+    }
+  }
+
+  if (created.length === 0 && errors.length > 0) {
+    res.status(400).json({
+      success: false,
+      message: errors[0],
+      data: { created: [], failed: errors.length, errors }
+    });
+    return;
+  }
+
+  sendResponse(res, {
+    statusCode: 201,
+    message: `Created ${created.length} vendor allocation(s)${errors.length ? ` (${errors.length} failed)` : ""}`,
+    data: {
+      created,
+      failed: errors.length,
+      errors
+    }
+  });
+});
+
+export const batchDeleteVendorAllocations = asyncHandler(async (req, res) => {
+  const { ids, force = true } = req.body as { ids: string[]; force?: boolean };
+  let deleted = 0;
+  const errors: string[] = [];
+  for (const id of ids) {
+    try {
+      await vendorAllocationService.remove(id, Boolean(force));
+      deleted += 1;
+    } catch (err: unknown) {
+      errors.push(err instanceof Error ? err.message : String(err));
+    }
+  }
+  sendResponse(res, {
+    message: `Removed ${deleted} vendor allocation(s)`,
+    data: { deleted, failed: errors.length, errors }
+  });
+});
+
 export const updateVendorAllocation = asyncHandler(async (req, res) => {
   const doc = await vendorAllocationService.update(req.params.id, {
     ...req.body,

@@ -1,5 +1,6 @@
 import { Router } from "express";
 import {
+  batchDeletePanelSurveys,
   createPanelSurvey,
   deletePanelSurvey,
   getPanelSurvey,
@@ -15,6 +16,7 @@ import { authenticate, authorize } from '../middleware/auth.middleware';
 import { validate } from '../middleware/validate.middleware';
 import { ROLES } from '../constants/roles';
 import {
+  batchDeletePanelSurveysSchema,
   createPanelSurveySchema,
   listPanelSurveysSchema,
   panelSurveyRoutingEventSchema,
@@ -38,6 +40,7 @@ router.use(authorize(ROLES.ADMIN, ROLES.SURVEY_MANAGER));
 router.get("/", validate(listPanelSurveysSchema), listPanelSurveys);
 router.post("/seed", seedDemoPanelSurveys);
 router.post("/", validate(createPanelSurveySchema), createPanelSurvey);
+router.post("/batch-delete", validate(batchDeletePanelSurveysSchema), batchDeletePanelSurveys);
 router.get("/:id/analytics", validate(paramsIdSchema), getPanelSurveyAnalytics);
 router.get(
   "/:surveyId/vendor-allocations",

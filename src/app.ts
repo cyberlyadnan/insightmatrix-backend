@@ -15,7 +15,7 @@ import { xssSanitizeMiddleware } from './middleware/xss-sanitize.middleware';
 
 const app = express();
 
-app.set("trust proxy", 1);
+app.set("trust proxy", true);
 
 app.use(helmet());
 app.use(
@@ -28,7 +28,7 @@ app.use(apiLimiter);
 app.use(compression());
 app.use(hpp());
 app.use(morgan("combined"));
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "5mb" }));
 app.use(express.urlencoded({ extended: true }));
 app.use(xssSanitizeMiddleware);
 app.use(cookieParser());

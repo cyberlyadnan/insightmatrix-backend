@@ -39,7 +39,7 @@ const schema = Joi.object({
   SMTP_FROM: Joi.string().allow(""),
   SMTP_REPLY_TO: Joi.string().allow(""),
   RATE_LIMIT_WINDOW_MS: Joi.number().default(15 * 60 * 1000),
-  RATE_LIMIT_MAX: Joi.number().default(300),
+  RATE_LIMIT_MAX: Joi.number().default(5000),
   /** Shown on PDF invoices (optional) */
   INVOICE_PLATFORM_NAME: Joi.string().max(200).allow(""),
   INVOICE_PLATFORM_ADDRESS: Joi.string().max(2000).allow(""),
