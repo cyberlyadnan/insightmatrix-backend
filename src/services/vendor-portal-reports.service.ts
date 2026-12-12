@@ -2,6 +2,7 @@ import { Types } from "mongoose";
 import { VendorRespondentSession } from "../models/VendorRespondentSession";
 import { VendorSurveyAllocation } from "../models/VendorSurveyAllocation";
 import { Vendor } from "../models/Vendor";
+import { ApiError } from "../utils/ApiError";
 
 export type DateRangeInput = {
   dateFrom?: string;
@@ -112,7 +113,7 @@ export function parseDateBounds(input?: DateRangeInput): { start?: Date; end?: D
     const d = new Date(rawFrom);
     if (!Number.isNaN(d.getTime())) {
       if (!rawFrom.includes("T")) {
-        d.setHours(0, 0, 0, 0);
+        d.setUTCHours(0, 0, 0, 0);
       }
       start = d;
     }
@@ -122,12 +123,18 @@ export function parseDateBounds(input?: DateRangeInput): { start?: Date; end?: D
     const d = new Date(rawTo);
     if (!Number.isNaN(d.getTime())) {
       if (!rawTo.includes("T")) {
-        d.setHours(23, 59, 59, 999);
+        d.setUTCHours(23, 59, 59, 999);
       }
       end = d;
     }
   }
 
+  if ((rawFrom && !start) || (rawTo && !end)) {
+    throw new ApiError(400, "Invalid report date range");
+  }
+  if (start && end && start > end) {
+    throw new ApiError(400, "Start date must be before end date");
+  }
   return { start, end };
 }
 
@@ -949,13 +956,10 @@ export async function fetchVendorLiveInventory(
     const surveyStatus = String(survey.surveyStatus ?? "active");
     if (surveyStatus !== "active") continue;
 
-    const remaining = Math.max(
-      0,
-      Number(
-        alloc.liveRemainingQuota ??
-          Math.max(0, Number(alloc.allocatedQuota ?? 0) - Number(alloc.completedCount ?? 0))
-      )
-    );
+    const remaining = Math.max(0, Math.min(
+      Number(survey.remainingQuota ?? 0),
+      Number(alloc.allocatedQuota ?? 0) - Number(alloc.completedCount ?? 0)
+    ));
     if (remaining <= 0) continue;
 
     const rawCountries = Array.isArray(survey.targetCountries)

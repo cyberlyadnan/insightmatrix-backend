@@ -57,13 +57,15 @@ export const vendorPortalService = {
       const rangeStats = await fetchVendorDashboardStatsForRange(vendorId, range);
       return {
         ...base,
-        ...rangeStats
+        ...rangeStats,
+        // Payout balance is account-wide, not the revenue for a filtered period.
+        totalPayoutDue: base.totalPayoutDue
       };
     }
 
     const vid = new Types.ObjectId(vendorId);
     const [stats, activeAssignments] = await Promise.all([
-      fetchVendorLevelAnalytics(vendorId).catch(() => null),
+      fetchVendorLevelAnalytics(vendorId),
       VendorSurveyAllocation.countDocuments({
         vendorId: vid,
         status: "active",
