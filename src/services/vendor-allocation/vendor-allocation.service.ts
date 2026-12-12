@@ -66,6 +66,11 @@ export const vendorAllocationService = {
       throw new ApiError(400, "Invalid vendor id");
     }
 
+    const existing = await vendorAllocationRepository.findByVendorAndSurvey(
+      payload.vendorId, payload.panelSurveyId
+    );
+    if (existing) return { allocation: existing, skipped: true };
+
     const [survey, vendor] = await Promise.all([
       PanelSurvey.findById(payload.panelSurveyId).lean(),
       Vendor.findById(payload.vendorId).select("status companyName").lean()
@@ -86,29 +91,42 @@ export const vendorAllocationService = {
     const liveRemainingQuota = payload.allocatedQuota;
     const { conversionRate, incidenceRate } = computeRates(0, 0);
 
-    const doc = await vendorAllocationRepository.create({
-      allocationCode,
-      routingSlug,
-      panelSurveyId: payload.panelSurveyId,
-      vendorId: payload.vendorId,
-      status: "active",
-      vendorResponseStatus: "pending",
-      vendorRespondedAt: null,
-      allocatedQuota: payload.allocatedQuota,
-      liveRemainingQuota,
-      conversionRate,
-      incidenceRate,
-      vendorCpi,
-      clientCpi,
-      marginPerComplete: margin(clientCpi, vendorCpi),
-      routingLink,
-      startDate: parseDate(payload.startDate),
-      endDate: parseDate(payload.endDate),
-      notes: String(payload.notes ?? "").trim(),
-      createdBy: payload.createdBy ?? null
-    });
+    let doc;
+    try {
+      doc = await vendorAllocationRepository.create({
+        allocationKey: `${payload.vendorId.toLowerCase()}:${payload.panelSurveyId.toLowerCase()}`,
+        allocationCode,
+        routingSlug,
+        panelSurveyId: payload.panelSurveyId,
+        vendorId: payload.vendorId,
+        status: "active",
+        vendorResponseStatus: "pending",
+        vendorRespondedAt: null,
+        allocatedQuota: payload.allocatedQuota,
+        liveRemainingQuota,
+        conversionRate,
+        incidenceRate,
+        vendorCpi,
+        clientCpi,
+        marginPerComplete: margin(clientCpi, vendorCpi),
+        routingLink,
+        startDate: parseDate(payload.startDate),
+        endDate: parseDate(payload.endDate),
+        notes: String(payload.notes ?? "").trim(),
+        createdBy: payload.createdBy ?? null
+      });
+    } catch (error) {
+      // Another request may have created the same assignment after our lookup.
+      if (error && typeof error === "object" && "code" in error && error.code === 11000) {
+        const concurrent = await vendorAllocationRepository.findByVendorAndSurvey(
+          payload.vendorId, payload.panelSurveyId
+        );
+        if (concurrent) return { allocation: concurrent, skipped: true };
+      }
+      throw error;
+    }
 
-    return vendorAllocationRepository.findById(String(doc._id));
+    return { allocation: await vendorAllocationRepository.findById(String(doc._id)), skipped: false };
   },
 
   async update(id: string, payload: UpdatePayload) {

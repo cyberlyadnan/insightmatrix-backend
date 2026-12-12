@@ -3,6 +3,7 @@ import { VendorRespondentSession } from "../models/VendorRespondentSession";
 import { VendorSurveyAllocation } from "../models/VendorSurveyAllocation";
 import { Vendor } from "../models/Vendor";
 import { ApiError } from "../utils/ApiError";
+import { normalizeVendorCountry, vendorSurveyCountries } from "../utils/vendor-country";
 
 export type DateRangeInput = {
   dateFrom?: string;
@@ -332,9 +333,7 @@ export async function fetchVendorHourlyReport(
 
   for (const alloc of allocations) {
     const survey = (alloc.panelSurveyId ?? {}) as unknown as Record<string, unknown>;
-    const countries = Array.isArray(survey.targetCountries)
-      ? survey.targetCountries.map((c) => String(c).trim().toUpperCase()).filter(Boolean)
-      : [];
+    const countries = vendorSurveyCountries(survey.targetCountries);
     for (const c of countries) allCountriesSet.add(c);
 
     const id = String(alloc._id);
@@ -368,7 +367,7 @@ export async function fetchVendorHourlyReport(
   }
 
   // Filter by country via matching allocations if country filter is specified
-  const normalizedCountry = params.country?.trim().toUpperCase();
+  const normalizedCountry = normalizeVendorCountry(params.country ?? "");
   if (normalizedCountry) {
     const matchingAllocIds: Types.ObjectId[] = [];
     for (const [id, meta] of allocationMetaMap.entries()) {
@@ -688,9 +687,7 @@ export async function fetchVendorApiTrafficReport(
 
   for (const alloc of allocations) {
     const survey = (alloc.panelSurveyId ?? {}) as unknown as Record<string, unknown>;
-    const countries = Array.isArray(survey.targetCountries)
-      ? survey.targetCountries.map((c) => String(c).trim().toUpperCase()).filter(Boolean)
-      : [];
+    const countries = vendorSurveyCountries(survey.targetCountries);
     for (const c of countries) availableCountriesSet.add(c);
 
     allocMap.set(String(alloc._id), {
@@ -730,7 +727,7 @@ export async function fetchVendorApiTrafficReport(
   }
 
   // Country filter via matching allocations
-  const normalizedCountry = params.country?.trim().toUpperCase();
+  const normalizedCountry = normalizeVendorCountry(params.country ?? "");
   if (normalizedCountry) {
     const matchingAllocIds: Types.ObjectId[] = [];
     for (const [id, info] of allocMap.entries()) {
@@ -946,7 +943,7 @@ export async function fetchVendorLiveInventory(
   >();
 
   const availableCountriesSet = new Set<string>();
-  const filterCountry = params?.country?.trim().toUpperCase();
+  const filterCountry = normalizeVendorCountry(params?.country ?? "");
 
   for (const alloc of allocations) {
     const survey = (alloc.panelSurveyId ?? {}) as unknown as Record<string, unknown>;
@@ -962,10 +959,7 @@ export async function fetchVendorLiveInventory(
     ));
     if (remaining <= 0) continue;
 
-    const rawCountries = Array.isArray(survey.targetCountries)
-      ? survey.targetCountries.map((c) => String(c).trim().toUpperCase()).filter(Boolean)
-      : [];
-    const countries = rawCountries.length > 0 ? rawCountries : ["GLOBAL"];
+    const countries = vendorSurveyCountries(survey.targetCountries);
 
     const cpi = Number(alloc.vendorCpi ?? 0);
     const loi =

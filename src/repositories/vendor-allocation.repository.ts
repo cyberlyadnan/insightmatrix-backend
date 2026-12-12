@@ -24,6 +24,13 @@ function pageMeta(total: number, page: number, pageSize: number) {
 }
 
 export const vendorAllocationRepository = {
+  async findByVendorAndSurvey(vendorId: string, panelSurveyId: string) {
+    return VendorSurveyAllocation.findOne({ vendorId, panelSurveyId })
+      .sort({ createdAt: 1 })
+      .populate("panelSurveyId", PANEL_SURVEY_SAFE_POPULATE_FIELDS)
+      .populate("vendorId", "vendorCode companyName status")
+      .lean();
+  },
   async findById(id: string) {
     if (!Types.ObjectId.isValid(id)) return null;
     return VendorSurveyAllocation.findById(id)
@@ -56,7 +63,7 @@ export const vendorAllocationRepository = {
 
   async list(filter: VendorAllocationFilter) {
     const page = Math.max(1, filter.page ?? 1);
-    const pageSize = Math.min(100, Math.max(1, filter.pageSize ?? 20));
+    const pageSize = Math.min(500, Math.max(1, filter.pageSize ?? 20));
     const skip = (page - 1) * pageSize;
 
     const q: Record<string, unknown> = {};
@@ -133,7 +140,8 @@ export const vendorAllocationRepository = {
     return agg[0]?.total ?? 0;
   },
 
-  create(payload: Record<string, unknown>) {
+  async create(payload: Record<string, unknown>) {
+    await VendorSurveyAllocation.init();
     return VendorSurveyAllocation.create(payload);
   },
 

@@ -6,6 +6,8 @@ import type {
 
 const vendorSurveyAllocationSchema = new mongoose.Schema(
   {
+    // Sparse uniqueness protects new writes without deleting legacy duplicates.
+    allocationKey: { type: String, unique: true, sparse: true },
     /** Admin reference only (e.g. ALLOC-1001) — not used in public URLs */
     allocationCode: {
       type: String,

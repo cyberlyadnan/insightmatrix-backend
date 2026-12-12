@@ -32,14 +32,15 @@ export const getVendorAllocation = asyncHandler(async (req, res) => {
 });
 
 export const createVendorAllocation = asyncHandler(async (req, res) => {
-  const doc = await vendorAllocationService.create({
+  const result = await vendorAllocationService.create({
     ...req.body,
     createdBy: req.user._id
   });
   sendResponse(res, {
-    statusCode: 201,
-    message: "Allocation created",
-    data: mapAllocationListItem(doc as Record<string, unknown>)
+    statusCode: result.skipped ? 200 : 201,
+    message: result.skipped ? "Survey already assigned to this vendor; skipped" : "Allocation created",
+    data: mapAllocationListItem(result.allocation as Record<string, unknown>),
+    meta: { skipped: result.skipped }
   });
 });
 
@@ -49,15 +50,18 @@ export const createVendorAllocationsBatch = asyncHandler(async (req, res) => {
   };
   const created: Record<string, unknown>[] = [];
   const errors: string[] = [];
+  let skipped = 0;
 
   for (const item of allocations) {
     try {
-      const doc = await vendorAllocationService.create({
+      const result = await vendorAllocationService.create({
         ...item,
         createdBy: req.user._id
       });
-      if (doc) {
-        created.push(mapAllocationListItem(doc as Record<string, unknown>));
+      if (result.skipped) {
+        skipped += 1;
+      } else if (result.allocation) {
+        created.push(mapAllocationListItem(result.allocation as Record<string, unknown>));
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -65,20 +69,21 @@ export const createVendorAllocationsBatch = asyncHandler(async (req, res) => {
     }
   }
 
-  if (created.length === 0 && errors.length > 0) {
+  if (created.length === 0 && skipped === 0 && errors.length > 0) {
     res.status(400).json({
       success: false,
       message: errors[0],
-      data: { created: [], failed: errors.length, errors }
+      data: { created: [], skipped, failed: errors.length, errors }
     });
     return;
   }
 
   sendResponse(res, {
-    statusCode: 201,
-    message: `Created ${created.length} vendor allocation(s)${errors.length ? ` (${errors.length} failed)` : ""}`,
+    statusCode: created.length ? 201 : 200,
+    message: `Created ${created.length} vendor allocation(s); skipped ${skipped} already assigned${errors.length ? ` (${errors.length} failed)` : ""}`,
     data: {
       created,
+      skipped,
       failed: errors.length,
       errors
     }
