@@ -76,6 +76,12 @@ export const vendorAllocationService = {
       Vendor.findById(payload.vendorId).select("status companyName").lean()
     ]);
     if (!survey) throw new ApiError(404, "Panel survey not found");
+    if (survey.surveyStatus !== "active") {
+      throw new ApiError(
+        400,
+        `Only active surveys can be assigned to a vendor partner (survey is currently "${survey.surveyStatus}").`
+      );
+    }
     if (!vendor) throw new ApiError(404, "Vendor not found");
     if (vendor.status === "suspended") {
       throw new ApiError(400, "Cannot assign surveys to a suspended vendor");
