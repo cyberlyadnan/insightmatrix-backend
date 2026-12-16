@@ -12,9 +12,7 @@ import { toPanelSurveyDto, toPanelSurveyPublicDto } from '../utils/panel-survey.
 
 export const listPanelSurveys = asyncHandler(async (req, res) => {
   const result = await panelSurveyService.list(req.validatedQuery ?? req.query);
-  const items = result.items.map((item) =>
-    toPanelSurveyDto(item.toObject ? item.toObject() : item)
-  );
+  const items = result.items.map((item) => toPanelSurveyDto(item));
 
   const objectIds = result.items
     .map((item) => item._id)

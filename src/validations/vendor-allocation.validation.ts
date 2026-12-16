@@ -11,7 +11,7 @@ export const listVendorAllocationsSchema = Joi.object({
   params: emptyObject,
   query: Joi.object({
     page: Joi.number().integer().min(1).default(1),
-    pageSize: Joi.number().integer().min(1).max(500).default(20),
+    pageSize: Joi.number().integer().min(1).max(2000).default(20),
     panelSurveyId: Joi.string().hex().length(24),
     vendorId: Joi.string().hex().length(24),
     status: Joi.string().valid(...VENDOR_ALLOCATION_STATUSES),
@@ -85,7 +85,7 @@ export const panelSurveyIdAllocationsParamsSchema = Joi.object({
   }).required(),
   query: Joi.object({
     page: Joi.number().integer().min(1),
-    pageSize: Joi.number().integer().min(1).max(100)
+    pageSize: Joi.number().integer().min(1).max(2000)
   }).required()
 });
 
@@ -142,7 +142,7 @@ export const vendorApiTrafficReportQuerySchema = Joi.object({
       .default("all"),
     search: Joi.string().trim().max(200).allow(""),
     page: Joi.number().integer().min(1).default(1),
-    pageSize: Joi.number().integer().min(1).max(500).default(50)
+    pageSize: Joi.number().integer().min(1).max(2000).default(50)
   }).required()
 });
 

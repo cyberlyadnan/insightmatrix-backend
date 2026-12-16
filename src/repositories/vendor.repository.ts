@@ -26,8 +26,11 @@ export const vendorRepository = {
 
   deleteById: (id: string) => Vendor.findByIdAndDelete(id),
 
-  count: (filter: VendorFilter) => Vendor.countDocuments(filter),
+  count: (filter: VendorFilter) =>
+    Object.keys(filter).length === 0
+      ? Vendor.estimatedDocumentCount()
+      : Vendor.countDocuments(filter),
 
   findPaged: (filter: VendorFilter, sort: Record<string, 1 | -1>, skip: number, limit: number) =>
-    Vendor.find(filter).sort(sort).skip(skip).limit(limit)
+    Vendor.find(filter).sort(sort).skip(skip).limit(limit).lean()
 };

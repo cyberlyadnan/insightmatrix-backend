@@ -14,11 +14,14 @@ export const surveyCompanyRepository = {
   updateById: (id: string, payload: Record<string, unknown>) =>
     SurveyCompany.findByIdAndUpdate(id, payload, { new: true, runValidators: true }),
   deleteById: (id: string) => SurveyCompany.findByIdAndDelete(id),
-  count: (filter: SurveyCompanyFilter) => SurveyCompany.countDocuments(filter),
+  count: (filter: SurveyCompanyFilter) =>
+    Object.keys(filter).length === 0
+      ? SurveyCompany.estimatedDocumentCount()
+      : SurveyCompany.countDocuments(filter),
   findPaged: (
     filter: SurveyCompanyFilter,
     sort: Record<string, 1 | -1>,
     skip: number,
     limit: number
-  ) => SurveyCompany.find(filter).sort(sort).skip(skip).limit(limit)
+  ) => SurveyCompany.find(filter).sort(sort).skip(skip).limit(limit).lean()
 };

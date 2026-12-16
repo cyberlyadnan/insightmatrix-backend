@@ -70,7 +70,7 @@ export const listPrescreensSchema = Joi.object({
   params: Joi.object({}).required(),
   query: Joi.object({
     page: Joi.number().integer().min(1).default(1),
-    pageSize: Joi.number().integer().min(1).max(100).default(10),
+    pageSize: Joi.number().integer().min(1).max(2000).default(10),
     status: Joi.string().valid("draft", "published", "archived"),
     category: Joi.string(),
     search: Joi.string().allow("")

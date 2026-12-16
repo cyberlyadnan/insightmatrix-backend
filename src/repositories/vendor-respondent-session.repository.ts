@@ -98,7 +98,7 @@ export const vendorRespondentSessionRepository = {
 
   async list(filter: VendorRespondentSessionListFilter) {
     const page = Math.max(1, filter.page ?? 1);
-    const pageSize = Math.min(100, Math.max(1, filter.pageSize ?? 20));
+    const pageSize = Math.min(2000, Math.max(1, filter.pageSize ?? 20));
     const skip = (page - 1) * pageSize;
 
     const q: Record<string, unknown> = {};

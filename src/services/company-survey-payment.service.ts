@@ -121,7 +121,7 @@ export const companySurveyPaymentService = {
 
   async list(params: CompanyPaymentListFilter) {
     const page = Math.max(1, Number(params.page ?? 1));
-    const pageSize = Math.min(100, Math.max(1, Number(params.pageSize ?? 20)));
+    const pageSize = Math.min(2000, Math.max(1, Number(params.pageSize ?? 20)));
     const filter: Record<string, unknown> = {};
     if (params.surveyCompanyId) filter.surveyCompanyId = new Types.ObjectId(params.surveyCompanyId);
     if (params.panelSurveyId) filter.panelSurveyId = new Types.ObjectId(params.panelSurveyId);

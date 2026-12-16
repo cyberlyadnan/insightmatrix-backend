@@ -6,7 +6,7 @@ export const listCompanySurveyPaymentsSchema = Joi.object({
   params: Joi.object({}).required(),
   query: Joi.object({
     page: Joi.number().integer().min(1).default(1),
-    pageSize: Joi.number().integer().min(1).max(100).default(20),
+    pageSize: Joi.number().integer().min(1).max(2000).default(20),
     surveyCompanyId: Joi.string().hex().length(24).allow(""),
     panelSurveyId: Joi.string().hex().length(24).allow(""),
     status: Joi.string().valid(...COMPANY_PAYMENT_STATUSES)

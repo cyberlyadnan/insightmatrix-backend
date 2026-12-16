@@ -659,7 +659,7 @@ export async function fetchVendorApiTrafficReport(
 ): Promise<VendorApiTrafficReportDto> {
   const vid = new Types.ObjectId(vendorId);
   const page = Math.max(1, Number(params.page ?? 1));
-  const pageSize = Math.min(500, Math.max(1, Number(params.pageSize ?? 50)));
+  const pageSize = Math.min(2000, Math.max(1, Number(params.pageSize ?? 50)));
   const skip = (page - 1) * pageSize;
 
   const [vendorDoc, allocations] = await Promise.all([

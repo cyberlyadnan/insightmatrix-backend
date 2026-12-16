@@ -12,7 +12,7 @@ export const panelBookService = {
 
   listLeads: async (params: PanelBookListParams) => {
     const page = Math.max(1, Number(params.page ?? 1));
-    const pageSize = Math.min(100, Math.max(1, Number(params.pageSize ?? 20)));
+    const pageSize = Math.min(2000, Math.max(1, Number(params.pageSize ?? 20)));
     const filter: Record<string, unknown> = {};
     if (params.search?.trim()) {
       const escaped = params.search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

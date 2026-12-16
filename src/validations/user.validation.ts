@@ -18,7 +18,7 @@ export const listUsersSchema = Joi.object({
   params: Joi.object({}).required(),
   query: Joi.object({
     page: Joi.number().integer().min(1).default(1),
-    pageSize: Joi.number().integer().min(1).max(100).default(25),
+    pageSize: Joi.number().integer().min(1).max(2000).default(25),
     search: Joi.string().allow(""),
     status: Joi.string().valid("active", "suspended", "deactivated"),
     role: Joi.string().valid("admin", "user", "survey_manager"),

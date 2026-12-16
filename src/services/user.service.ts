@@ -108,7 +108,7 @@ export const userService = {
 
   list: async (params: ListParams = {}) => {
     const page = Math.max(1, Number(params.page ?? 1));
-    const pageSize = Math.min(100, Math.max(1, Number(params.pageSize ?? 25)));
+    const pageSize = Math.min(2000, Math.max(1, Number(params.pageSize ?? 25)));
     const filter: UserFilter = {};
 
     if (params.status) filter.status = params.status;

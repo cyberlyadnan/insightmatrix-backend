@@ -24,7 +24,10 @@ export const panelSurveyRepository = {
       .exec();
   },
   deleteById: (id: string) => PanelSurvey.findByIdAndDelete(id),
-  count: (filter: PanelSurveyFilter) => PanelSurvey.countDocuments(filter),
+  count: (filter: PanelSurveyFilter) =>
+    Object.keys(filter).length === 0
+      ? PanelSurvey.estimatedDocumentCount()
+      : PanelSurvey.countDocuments(filter),
   findPaged: (
     filter: PanelSurveyFilter,
     sort: Record<string, 1 | -1>,
@@ -32,8 +35,10 @@ export const panelSurveyRepository = {
     limit: number
   ) =>
     PanelSurvey.find(filter)
+      .select("-notes")
       .populate("providerId", "companyName companyCode")
       .sort(sort)
       .skip(skip)
       .limit(limit)
+      .lean()
 };

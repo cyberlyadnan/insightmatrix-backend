@@ -8,7 +8,7 @@ export const listSecurityLogsSchema = Joi.object({
   params: emptyObject,
   query: Joi.object({
     page: Joi.number().integer().min(1).default(1),
-    pageSize: Joi.number().integer().min(1).max(100).default(20),
+    pageSize: Joi.number().integer().min(1).max(2000).default(20),
     vendorId: Joi.string().hex().length(24),
     panelSurveyId: Joi.string().hex().length(24),
     allocationId: Joi.string().hex().length(24),

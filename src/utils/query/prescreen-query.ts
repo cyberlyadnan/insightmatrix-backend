@@ -11,7 +11,7 @@ export type PrescreenListQuery = {
 
 export function buildPrescreenListQuery(query: PrescreenListQuery) {
   const page = Math.max(1, Number(query.page ?? 1));
-  const pageSize = Math.min(100, Math.max(1, Number(query.pageSize ?? 10)));
+  const pageSize = Math.min(2000, Math.max(1, Number(query.pageSize ?? 10)));
   const filter: FilterQuery<unknown> = {};
 
   if (query.status) filter.status = query.status;

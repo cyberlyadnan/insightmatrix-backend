@@ -13,9 +13,10 @@ export const userRepository = {
     User.findByIdAndUpdate(id, payload, { new: true }),
   deleteById: (id: string) => User.findByIdAndDelete(id),
   list: () => User.find().sort({ createdAt: -1 }),
-  count: (filter: UserFilter) => User.countDocuments(filter),
+  count: (filter: UserFilter) =>
+    Object.keys(filter).length === 0 ? User.estimatedDocumentCount() : User.countDocuments(filter),
   findPaged: (filter: UserFilter, sort: Record<string, 1 | -1>, skip: number, limit: number) =>
-    User.find(filter).sort(sort).skip(skip).limit(limit),
+    User.find(filter).sort(sort).skip(skip).limit(limit).lean(),
   listDeletionRequests: () =>
     User.find({ deletionRequested: true, isActive: true }).sort({ deletionRequestedAt: -1 }),
 };

@@ -63,7 +63,7 @@ export const vendorAllocationRepository = {
 
   async list(filter: VendorAllocationFilter) {
     const page = Math.max(1, filter.page ?? 1);
-    const pageSize = Math.min(500, Math.max(1, filter.pageSize ?? 20));
+    const pageSize = Math.min(2000, Math.max(1, filter.pageSize ?? 20));
     const skip = (page - 1) * pageSize;
 
     const q: Record<string, unknown> = {};
@@ -102,15 +102,21 @@ export const vendorAllocationRepository = {
       q.$and = andClauses;
     }
 
+    const countPromise =
+      Object.keys(q).length === 0
+        ? VendorSurveyAllocation.estimatedDocumentCount()
+        : VendorSurveyAllocation.countDocuments(q);
+
     const [items, total] = await Promise.all([
       VendorSurveyAllocation.find(q)
+        .select("-notes")
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(pageSize)
         .populate("panelSurveyId", PANEL_SURVEY_SAFE_POPULATE_FIELDS)
         .populate("vendorId", "vendorCode companyName status")
         .lean(),
-      VendorSurveyAllocation.countDocuments(q)
+      countPromise
     ]);
 
     return { items, meta: pageMeta(total, page, pageSize) };

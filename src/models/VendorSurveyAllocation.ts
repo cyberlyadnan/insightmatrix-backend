@@ -76,6 +76,7 @@ vendorSurveyAllocationSchema.index({ panelSurveyId: 1, vendorId: 1 });
 vendorSurveyAllocationSchema.index({ vendorId: 1, status: 1, createdAt: -1 });
 vendorSurveyAllocationSchema.index({ vendorId: 1, vendorResponseStatus: 1, createdAt: -1 });
 vendorSurveyAllocationSchema.index({ panelSurveyId: 1, status: 1 });
+vendorSurveyAllocationSchema.index({ createdAt: -1 });
 
 vendorSurveyAllocationSchema.pre("save", function normalizeCode(next) {
   if (this.allocationCode) {
