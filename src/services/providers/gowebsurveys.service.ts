@@ -16,8 +16,9 @@ import type {
 
 const DEFAULT_DEFINITIONS_LIST =
   "getCountry,getLanguages,getSurveyStatus,getRedirectStatus,getStudytype,getDevicetype";
-const REQUEST_TIMEOUT_MS = 15_000;
-const QUOTA_BATCH_CONCURRENCY = 5;
+const REQUEST_TIMEOUT_MS = 30_000;
+const QUOTA_BATCH_SIZE = 15;
+const QUOTA_BATCH_CONCURRENCY = 4;
 
 function isEmptyInventoryMessage(message?: string): boolean {
   const msg = String(message ?? "").toLowerCase();
@@ -70,10 +71,16 @@ export class GoWebSurveysService {
 
   private async request<T extends GoWebApiEnvelope>(
     path: string,
-    options: { method?: "GET" | "POST"; body?: unknown; allowEmptyStatusZero?: boolean } = {}
+    options: {
+      method?: "GET" | "POST";
+      body?: unknown;
+      allowEmptyStatusZero?: boolean;
+      timeoutMs?: number;
+    } = {}
   ): Promise<T> {
     const url = `${this.baseUrl}${path}`;
     const method = options.method || "GET";
+    const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
 
     const headers: Record<string, string> = {
       Authorization: this.apiKey,
@@ -84,7 +91,7 @@ export class GoWebSurveysService {
     const init: RequestInit = {
       method,
       headers,
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+      signal: AbortSignal.timeout(timeoutMs)
     };
     if (method === "POST") {
       headers["Content-Type"] = "application/json";
@@ -96,7 +103,7 @@ export class GoWebSurveysService {
       res = await fetch(url, init);
     } catch (err: unknown) {
       if (err instanceof Error && err.name === "TimeoutError") {
-        throw new Error(`GoWebSurveys request timed out after ${REQUEST_TIMEOUT_MS / 1000}s`);
+        throw new Error(`GoWebSurveys request timed out after ${timeoutMs / 1000}s`);
       }
       throw err;
     }
@@ -270,7 +277,7 @@ export class GoWebSurveysService {
   }
 
   /**
-   * Fetch quota & status for up to N surveys (chunked in batches of 25 with bounded parallelism).
+   * Fetch quota & status for up to N surveys (chunked in batches of 10 with bounded parallelism).
    */
   public async getQuotaStatus(
     surveyIds: Array<number | string>
@@ -281,28 +288,29 @@ export class GoWebSurveysService {
     if (cleanIds.length === 0) return [];
 
     const batches: string[][] = [];
-    for (let i = 0; i < cleanIds.length; i += 25) {
-      batches.push(cleanIds.slice(i, i + 25));
+    for (let i = 0; i < cleanIds.length; i += QUOTA_BATCH_SIZE) {
+      batches.push(cleanIds.slice(i, i + QUOTA_BATCH_SIZE));
     }
 
     const results: GoWebSurveyQuotaInfo[] = [];
     for (let i = 0; i < batches.length; i += QUOTA_BATCH_CONCURRENCY) {
       const slice = batches.slice(i, i + QUOTA_BATCH_CONCURRENCY);
-      const responses = await Promise.all(
+      const responses = await Promise.allSettled(
         slice.map((batch) =>
           this.request<GoWebApiEnvelope & { surveyInfo?: GoWebSurveyQuotaInfo[] }>(
             "/suppliers/v2/quotaStatus",
             {
               method: "POST",
               body: { surveyIDs: batch.join(",") },
-              allowEmptyStatusZero: true
+              allowEmptyStatusZero: true,
+              timeoutMs: 35_000
             }
           )
         )
       );
-      for (const res of responses) {
-        if (Array.isArray(res.surveyInfo)) {
-          results.push(...res.surveyInfo);
+      for (const settled of responses) {
+        if (settled.status === "fulfilled" && Array.isArray(settled.value.surveyInfo)) {
+          results.push(...settled.value.surveyInfo);
         }
       }
     }

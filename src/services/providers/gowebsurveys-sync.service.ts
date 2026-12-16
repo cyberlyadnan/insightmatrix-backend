@@ -14,7 +14,6 @@ import type {
 } from "../../types/gowebsurveys.types";
 import { generatePublicSurveyName } from "../../utils/panel-survey-name";
 import { goWebSurveysService } from "./gowebsurveys.service";
-import { providerStatusSyncService } from "./provider-status-sync.service";
 
 export interface GoWebSyncOptions {
   autoActivate?: boolean;
@@ -217,9 +216,6 @@ export class GoWebSurveysSyncService {
       this.ensureGoWebSurveysCompany()
     ]);
 
-    // Opportunistically mark locally active GoWeb studies inactive if they dropped from the live feed
-    void providerStatusSyncService.syncActiveGoWebSurveys(remoteSurveys);
-
     const surveyIds = remoteSurveys.map((s) => String(s.surveyID)).filter(Boolean);
 
     const [quotaInfos, existing] = await Promise.all([
@@ -411,7 +407,20 @@ export class GoWebSurveysSyncService {
       this.registerEntryLinkForSurvey(idStr, options.callbackOrigin, 0)
     ]);
 
-    const remote = activeSurveys.find((s) => String(s.surveyID).trim() === idStr);
+    const quotaInfo = quotaInfos[0];
+    const remote: GoWebSurveySummary | undefined =
+      activeSurveys.find((s) => String(s.surveyID).trim() === idStr) ??
+      (quotaInfo && (String(quotaInfo.surveyStatus) === "2" || String(quotaInfo.surveyStatus) === "20")
+        ? {
+            surveyID: idStr,
+            surveyCPI: quotaInfo.surveyCPI ?? 0,
+            surveyTargetCount: quotaInfo.surveyTargetCount ?? 100,
+            LOI: 10,
+            IR: 50,
+            countrieISOcode: "US",
+            projectBrief: quotaInfo.projectBrief ?? ""
+          }
+        : undefined);
     if (!remote) {
       throw new Error(`GoWebSurveys study #${idStr} was not found in active surveys`);
     }
@@ -421,7 +430,7 @@ export class GoWebSurveysSyncService {
       providerId,
       registerItem,
       targeting,
-      quotaInfos[0],
+      quotaInfo,
       options
     );
   }
@@ -440,7 +449,29 @@ export class GoWebSurveysSyncService {
 
     const providerId = await this.ensureGoWebSurveysCompany();
     const allRemote = await goWebSurveysService.getActiveSurveys();
-    const remoteSurveys = allRemote.filter((s) => selectedSet.has(String(s.surveyID).trim()));
+    const remoteById = new Map(allRemote.map((s) => [String(s.surveyID).trim(), s]));
+    const missingIds = Array.from(selectedSet).filter((id) => !remoteById.has(id));
+    if (missingIds.length > 0) {
+      const fallbackQuotas = await goWebSurveysService.getQuotaStatus(missingIds).catch(() => []);
+      for (const q of fallbackQuotas) {
+        const sid = String(q.surveyID ?? "").trim();
+        const st = String(q.surveyStatus ?? "");
+        if (sid && (st === "2" || st === "20" || st === "")) {
+          remoteById.set(sid, {
+            surveyID: sid,
+            surveyCPI: q.surveyCPI ?? 0,
+            surveyTargetCount: q.surveyTargetCount ?? 100,
+            LOI: 10,
+            IR: 50,
+            countrieISOcode: "US",
+            projectBrief: q.projectBrief ?? ""
+          });
+        }
+      }
+    }
+    const remoteSurveys = Array.from(selectedSet)
+      .map((id) => remoteById.get(id))
+      .filter((s): s is GoWebSurveySummary => Boolean(s));
     return this.syncRemoteSubset(remoteSurveys, providerId, options);
   }
 
@@ -696,6 +727,10 @@ export class GoWebSurveysSyncService {
       updateDoc.surveyStatus = targetStatus;
       const createdDoc = await PanelSurvey.create(updateDoc);
       return { survey: createdDoc, isNew: true, entryUrl };
+    }
+
+    if (options.autoActivate || options.defaultStatus || targetStatus === "active") {
+      updateDoc.surveyStatus = targetStatus;
     }
 
     const updatedDoc = await PanelSurvey.findByIdAndUpdate(

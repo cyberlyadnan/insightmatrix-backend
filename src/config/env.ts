@@ -68,8 +68,8 @@ const schema = Joi.object({
     .allow("")
     .default("EMApdaXc6UQkNWKmqC4G7zSR9yZx5YPwbgnrhvu8sTFeHVDf3B"),
   GOWEB_PAYLOAD_ID: Joi.string().allow("").default("2045"),
-  /** Background sync cadence for pruning stale active provider surveys (default 3 min) */
-  PROVIDER_STATUS_SYNC_INTERVAL_MS: Joi.number().integer().min(30000).default(180000)
+  /** Background sync cadence for pruning stale active provider surveys (default 10 min) */
+  PROVIDER_STATUS_SYNC_INTERVAL_MS: Joi.number().integer().min(30000).default(600000)
 }).unknown();
 
 const { value, error } = schema.validate(process.env);

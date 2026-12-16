@@ -4,7 +4,7 @@ import { logger } from "../../config/logger";
 import { PanelSurvey } from "../../models/PanelSurvey";
 import { SurveyCompany } from "../../models/SurveyCompany";
 import { VendorSurveyAllocation } from "../../models/VendorSurveyAllocation";
-import type { GoWebQuotaCell, GoWebSurveyQuotaInfo, GoWebSurveySummary } from "../../types/gowebsurveys.types";
+import type { GoWebQuotaCell, GoWebSurveyQuotaInfo } from "../../types/gowebsurveys.types";
 import type { SurveySherpaSurveySummary } from "../../types/surveysherpa.types";
 import { goWebSurveysService } from "./gowebsurveys.service";
 import { surveySherpaService } from "./surveysherpa.service";
@@ -161,12 +161,12 @@ class ProviderStatusSyncService {
   }
 
   /**
-   * Synchronize status ONLY for locally active GoWebSurveys studies.
-   * Never scans inactive/historical surveys in MongoDB and never deactivates on API failure.
+   * Synchronize status ONLY for locally active GoWebSurveys studies using authoritative quotaStatus.
+   * GoWeb's GET /surveys feed only returns a rolling subset of surveys, so we NEVER deactivate
+   * studies merely for not appearing in GET /surveys — only when quotaStatus explicitly reports
+   * On Hold ("3"), Testing ("1"), Closed ("5"), or 0 remaining quota across all quota cells.
    */
-  public async syncActiveGoWebSurveys(
-    preFetchedRemoteSurveys?: GoWebSurveySummary[]
-  ): Promise<ProviderStatusSyncSummary> {
+  public async syncActiveGoWebSurveys(): Promise<ProviderStatusSyncSummary> {
     const started = Date.now();
     try {
       const activeLocal = await findActiveImportedSurveys("GOWEB", "GWS-");
@@ -174,7 +174,7 @@ class ProviderStatusSyncService {
         return {
           provider: "goweb",
           checkedActiveCount: 0,
-          remoteActiveCount: preFetchedRemoteSurveys?.length ?? 0,
+          remoteActiveCount: 0,
           pausedCount: 0,
           completedCount: 0,
           allocationsUpdated: 0,
@@ -184,10 +184,7 @@ class ProviderStatusSyncService {
         };
       }
 
-      if (
-        !preFetchedRemoteSurveys &&
-        (!goWebSurveysService.getApiKey() || !goWebSurveysService.getPayloadId())
-      ) {
+      if (!goWebSurveysService.getApiKey() || !goWebSurveysService.getPayloadId()) {
         return {
           provider: "goweb",
           checkedActiveCount: activeLocal.length,
@@ -201,13 +198,6 @@ class ProviderStatusSyncService {
         };
       }
 
-      const remoteSurveys =
-        preFetchedRemoteSurveys ?? (await goWebSurveysService.getActiveSurveys());
-
-      const liveActiveIds = new Set(
-        remoteSurveys.map((s) => String(s.surveyID ?? "").trim()).filter(Boolean)
-      );
-
       const activeExternalIds = Array.from(
         new Set(
           activeLocal
@@ -219,7 +209,7 @@ class ProviderStatusSyncService {
       // Query targeted quota/status ONLY for our active imported survey IDs
       const quotaInfos =
         activeExternalIds.length > 0
-          ? await goWebSurveysService.getQuotaStatus(activeExternalIds).catch(() => [])
+          ? await goWebSurveysService.getQuotaStatus(activeExternalIds)
           : [];
       const quotaBySurveyId = new Map<string, GoWebSurveyQuotaInfo>();
       for (const info of quotaInfos) {
@@ -227,6 +217,7 @@ class ProviderStatusSyncService {
         if (sid) quotaBySurveyId.set(sid, info);
       }
 
+      let remoteActiveCount = 0;
       const pausedIds: Types.ObjectId[] = [];
       const completedIds: Types.ObjectId[] = [];
       const quotaUpdates: Array<{
@@ -241,20 +232,12 @@ class ProviderStatusSyncService {
         if (!extId) continue;
 
         const quotaInfo = quotaBySurveyId.get(extId);
-        const quotaSummary = sumGoWebRemainingQuota(quotaInfo?.Quota);
-        const statusCode = quotaInfo?.surveyStatus !== undefined ? String(quotaInfo.surveyStatus) : "";
+        // Fail-safe: if quotaStatus did not return info for this ID (timeout/partial), keep current status
+        if (!quotaInfo) continue;
 
-        if (!liveActiveIds.has(extId)) {
-          if (
-            statusCode === "5" ||
-            (quotaInfo !== undefined && quotaSummary.cellCount > 0 && quotaSummary.remainingSum === 0)
-          ) {
-            completedIds.push(doc._id);
-          } else {
-            pausedIds.push(doc._id);
-          }
-          continue;
-        }
+        const quotaSummary = sumGoWebRemainingQuota(quotaInfo.Quota);
+        const statusCode =
+          quotaInfo.surveyStatus !== undefined ? String(quotaInfo.surveyStatus) : "";
 
         if (statusCode === "5") {
           completedIds.push(doc._id);
@@ -269,6 +252,7 @@ class ProviderStatusSyncService {
           continue;
         }
 
+        remoteActiveCount += 1;
         if (
           quotaSummary.cellCount > 0 &&
           quotaSummary.remainingSum > 0 &&
@@ -291,7 +275,7 @@ class ProviderStatusSyncService {
       return {
         provider: "goweb",
         checkedActiveCount: activeLocal.length,
-        remoteActiveCount: remoteSurveys.length,
+        remoteActiveCount,
         pausedCount,
         completedCount,
         allocationsUpdated,
@@ -467,7 +451,7 @@ class ProviderStatusSyncService {
     if (this.timer) return;
     const intervalMs = Math.max(
       30_000,
-      Number(env.PROVIDER_STATUS_SYNC_INTERVAL_MS ?? 180_000)
+      Number(env.PROVIDER_STATUS_SYNC_INTERVAL_MS ?? 600_000)
     );
 
     this.bootTimer = setTimeout(() => {
