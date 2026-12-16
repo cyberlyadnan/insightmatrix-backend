@@ -1,6 +1,7 @@
 import { Types } from "mongoose";
 import { env } from "../../config/env";
 import { logger } from "../../config/logger";
+import { ApiError } from "../../utils/ApiError";
 import { PanelSurvey } from "../../models/PanelSurvey";
 import { SurveyCompany } from "../../models/SurveyCompany";
 import { VendorSurveyAllocation } from "../../models/VendorSurveyAllocation";
@@ -376,14 +377,20 @@ export class GoWebSurveysSyncService {
     useStaticLink: 0 | 1 = 0
   ): Promise<GoWebRegisterResultItem> {
     const links = this.buildCallbackLinks(surveyId, callbackOrigin);
-    const result = await goWebSurveysService.registerEntryLink({
-      surveyID: surveyId,
-      ...links,
-      useStaticLink
-    });
+    let result: GoWebRegisterResultItem | null = null;
+    try {
+      result = await goWebSurveysService.registerEntryLink({
+        surveyID: surveyId,
+        ...links,
+        useStaticLink
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new ApiError(502, `GoWebSurveys register failed for #${surveyId}: ${msg}`);
+    }
 
     if (!result?.SurveyEntryUrl) {
-      throw new Error(`GoWebSurveys did not return SurveyEntryUrl for survey #${surveyId}`);
+      throw new ApiError(502, `GoWebSurveys did not return SurveyEntryUrl for survey #${surveyId}`);
     }
 
     return result;
@@ -399,7 +406,7 @@ export class GoWebSurveysSyncService {
     const idStr = String(surveyId).trim();
     const [providerId, activeSurveys, targeting, quotaInfos, registerItem] = await Promise.all([
       this.ensureGoWebSurveysCompany(),
-      goWebSurveysService.getActiveSurveys(),
+      goWebSurveysService.getActiveSurveys().catch((): GoWebSurveySummary[] => []),
       options.syncQualifications !== false
         ? goWebSurveysService.getSurveyQualification(idStr).catch((): GoWebSurveyTargeting => ({}))
         : Promise.resolve({} as GoWebSurveyTargeting),
@@ -410,19 +417,31 @@ export class GoWebSurveysSyncService {
     const quotaInfo = quotaInfos[0];
     const remote: GoWebSurveySummary | undefined =
       activeSurveys.find((s) => String(s.surveyID).trim() === idStr) ??
-      (quotaInfo && (String(quotaInfo.surveyStatus) === "2" || String(quotaInfo.surveyStatus) === "20")
+      (quotaInfo &&
+      !["1", "3", "5"].includes(String(quotaInfo.surveyStatus ?? ""))
         ? {
             surveyID: idStr,
-            surveyCPI: quotaInfo.surveyCPI ?? 0,
-            surveyTargetCount: quotaInfo.surveyTargetCount ?? 100,
+            surveyCPI: quotaInfo.surveyCPI ?? registerItem.surveyCPI ?? 0,
+            surveyTargetCount: quotaInfo.surveyTargetCount ?? registerItem.surveyTargetCount ?? 100,
             LOI: 10,
             IR: 50,
             countrieISOcode: "US",
             projectBrief: quotaInfo.projectBrief ?? ""
           }
-        : undefined);
+        : registerItem?.SurveyEntryUrl
+          ? {
+              surveyID: idStr,
+              surveyCPI: registerItem.surveyCPI ?? 0,
+              surveyTargetCount: registerItem.surveyTargetCount ?? 100,
+              LOI: 10,
+              IR: 50,
+              countrieISOcode: "US",
+              projectBrief: ""
+            }
+          : undefined);
+
     if (!remote) {
-      throw new Error(`GoWebSurveys study #${idStr} was not found in active surveys`);
+      throw new ApiError(400, `GoWebSurveys study #${idStr} was not found in active surveys`);
     }
 
     return this.upsertPanelSurvey(
@@ -442,37 +461,68 @@ export class GoWebSurveysSyncService {
     surveyIds: Array<string | number>,
     options: GoWebSyncOptions = {}
   ): Promise<GoWebSyncResult> {
-    const selectedSet = new Set(surveyIds.map((id) => String(id).trim()).filter(Boolean));
-    if (selectedSet.size === 0) {
+    const selectedIds = Array.from(
+      new Set(surveyIds.map((id) => String(id).trim()).filter(Boolean))
+    );
+    if (selectedIds.length === 0) {
       return { totalRemote: 0, created: 0, updated: 0, failed: 0, errors: [] };
     }
 
-    const providerId = await this.ensureGoWebSurveysCompany();
-    const allRemote = await goWebSurveysService.getActiveSurveys();
+    const [providerId, allRemote, quotaInfos, registerResults] = await Promise.all([
+      this.ensureGoWebSurveysCompany(),
+      goWebSurveysService.getActiveSurveys().catch((): GoWebSurveySummary[] => []),
+      goWebSurveysService.getQuotaStatus(selectedIds).catch((): GoWebSurveyQuotaInfo[] => []),
+      goWebSurveysService
+        .registerMultipleEntryLinks(
+          selectedIds.map((id) => ({
+            surveyID: id,
+            ...this.buildCallbackLinks(id, options.callbackOrigin),
+            useStaticLink: 0
+          }))
+        )
+        .catch((): GoWebRegisterResultItem[] => [])
+    ]);
+
     const remoteById = new Map(allRemote.map((s) => [String(s.surveyID).trim(), s]));
-    const missingIds = Array.from(selectedSet).filter((id) => !remoteById.has(id));
-    if (missingIds.length > 0) {
-      const fallbackQuotas = await goWebSurveysService.getQuotaStatus(missingIds).catch(() => []);
-      for (const q of fallbackQuotas) {
-        const sid = String(q.surveyID ?? "").trim();
-        const st = String(q.surveyStatus ?? "");
-        if (sid && (st === "2" || st === "20" || st === "")) {
-          remoteById.set(sid, {
-            surveyID: sid,
-            surveyCPI: q.surveyCPI ?? 0,
-            surveyTargetCount: q.surveyTargetCount ?? 100,
-            LOI: 10,
-            IR: 50,
-            countrieISOcode: "US",
-            projectBrief: q.projectBrief ?? ""
-          });
-        }
+    const quotaById = new Map<string, GoWebSurveyQuotaInfo>();
+    for (const q of quotaInfos) quotaById.set(String(q.surveyID ?? "").trim(), q);
+    const regById = new Map<string, GoWebRegisterResultItem>();
+    for (const r of registerResults) regById.set(String(r.surveyID ?? "").trim(), r);
+
+    const remoteSurveys: GoWebSurveySummary[] = [];
+    for (const id of selectedIds) {
+      const existingRemote = remoteById.get(id);
+      if (existingRemote) {
+        remoteSurveys.push(existingRemote);
+        continue;
+      }
+      const q = quotaById.get(id);
+      const r = regById.get(id);
+      if (q && !["1", "3", "5"].includes(String(q.surveyStatus ?? ""))) {
+        remoteSurveys.push({
+          surveyID: id,
+          surveyCPI: q.surveyCPI ?? r?.surveyCPI ?? 0,
+          surveyTargetCount: q.surveyTargetCount ?? r?.surveyTargetCount ?? 100,
+          LOI: 10,
+          IR: 50,
+          countrieISOcode: "US",
+          projectBrief: q.projectBrief ?? ""
+        });
+      } else if (r?.SurveyEntryUrl || !q) {
+        // Still attempt individual register/import if quotaStatus didn't respond
+        remoteSurveys.push({
+          surveyID: id,
+          surveyCPI: r?.surveyCPI ?? 0,
+          surveyTargetCount: r?.surveyTargetCount ?? 100,
+          LOI: 10,
+          IR: 50,
+          countrieISOcode: "US",
+          projectBrief: ""
+        });
       }
     }
-    const remoteSurveys = Array.from(selectedSet)
-      .map((id) => remoteById.get(id))
-      .filter((s): s is GoWebSurveySummary => Boolean(s));
-    return this.syncRemoteSubset(remoteSurveys, providerId, options);
+
+    return this.syncRemoteSubset(remoteSurveys, providerId, options, quotaById, regById);
   }
 
   /**
@@ -519,16 +569,19 @@ export class GoWebSurveysSyncService {
   private async syncRemoteSubset(
     remoteSurveys: GoWebSurveySummary[],
     providerId: Types.ObjectId,
-    options: GoWebSyncOptions = {}
+    options: GoWebSyncOptions = {},
+    preFetchedQuotaMap?: Map<string, GoWebSurveyQuotaInfo>,
+    preFetchedRegMap?: Map<string, GoWebRegisterResultItem>
   ): Promise<GoWebSyncResult> {
     const surveyIds = remoteSurveys.map((s) => String(s.surveyID)).filter(Boolean);
 
     const [quotaInfos, registerResults] = await Promise.all([
-      surveyIds.length > 0
-        ? goWebSurveysService.getQuotaStatus(surveyIds).catch(() => [])
-        : Promise.resolve([]),
-      surveyIds.length > 0
-        ? goWebSurveysService
+      preFetchedQuotaMap || surveyIds.length === 0
+        ? Promise.resolve([])
+        : goWebSurveysService.getQuotaStatus(surveyIds).catch(() => []),
+      preFetchedRegMap || surveyIds.length === 0
+        ? Promise.resolve([])
+        : goWebSurveysService
             .registerMultipleEntryLinks(
               surveyIds.map((id) => ({
                 surveyID: id,
@@ -537,14 +590,17 @@ export class GoWebSurveysSyncService {
               }))
             )
             .catch(() => [])
-        : Promise.resolve([])
     ]);
 
-    const quotaMap = new Map<string, GoWebSurveyQuotaInfo>();
-    for (const q of quotaInfos) quotaMap.set(String(q.surveyID), q);
+    const quotaMap = preFetchedQuotaMap ?? new Map<string, GoWebSurveyQuotaInfo>();
+    if (!preFetchedQuotaMap) {
+      for (const q of quotaInfos) quotaMap.set(String(q.surveyID), q);
+    }
 
-    const regMap = new Map<string, GoWebRegisterResultItem>();
-    for (const r of registerResults) regMap.set(String(r.surveyID), r);
+    const regMap = preFetchedRegMap ?? new Map<string, GoWebRegisterResultItem>();
+    if (!preFetchedRegMap) {
+      for (const r of registerResults) regMap.set(String(r.surveyID), r);
+    }
 
     let created = 0;
     let updated = 0;
@@ -568,9 +624,12 @@ export class GoWebSurveysSyncService {
 
             let targeting: GoWebSurveyTargeting = {};
             if (options.syncQualifications !== false) {
-              targeting = await goWebSurveysService
-                .getSurveyQualification(idStr)
-                .catch((): GoWebSurveyTargeting => ({}));
+              targeting = await Promise.race([
+                goWebSurveysService
+                  .getSurveyQualification(idStr)
+                  .catch((): GoWebSurveyTargeting => ({})),
+                new Promise<GoWebSurveyTargeting>((resolve) => setTimeout(() => resolve({}), 8_000))
+              ]);
             }
 
             const res = await this.upsertPanelSurvey(
@@ -620,18 +679,25 @@ export class GoWebSurveysSyncService {
       $or: [{ externalSurveyId: idStr, providerId }, { surveyCode }]
     });
 
-    const entryUrl = sanitizeEntryUrl(registerItem.SurveyEntryUrl);
-    const cpi = Number(remote.surveyCPI ?? registerItem.surveyCPI) || 0;
-    const loi = Number(remote.LOI) || 1;
+    const entryUrl = sanitizeEntryUrl(registerItem.SurveyEntryUrl).slice(0, 4000);
+    if (!entryUrl) {
+      throw new ApiError(502, `GoWebSurveys returned an empty entry URL for survey #${idStr}`);
+    }
+    const cpi = Math.max(0, Number(remote.surveyCPI ?? registerItem.surveyCPI) || 0);
+    const loi = Math.max(0, Number(remote.LOI) || 1);
     const ir = Math.min(100, Math.max(0, Number(remote.IR) || 50));
     const parsedQuotas = parseQuotaCells(quotaInfo?.Quota);
     const quotaSum = parsedQuotas.reduce((acc, q) => acc + q.remainingQuota, 0);
-    const targetQuota =
-      Number(remote.surveyTargetCount) ||
-      Number(registerItem.surveyTargetCount) ||
-      quotaSum ||
-      100;
-    const remainingQuota = quotaSum > 0 ? quotaSum : targetQuota;
+    const targetQuota = Math.max(
+      0,
+      Math.round(
+        Number(remote.surveyTargetCount) ||
+          Number(registerItem.surveyTargetCount) ||
+          quotaSum ||
+          100
+      )
+    );
+    const remainingQuota = Math.max(0, Math.round(quotaSum > 0 ? quotaSum : targetQuota));
 
     const remoteStatusCode =
       quotaInfo?.surveyStatus !== undefined ? String(quotaInfo.surveyStatus) : "2";
@@ -684,13 +750,16 @@ export class GoWebSurveysSyncService {
 
     const dynamicQuotaGroups = parsedQuotas.map((q) => ({
       groupName: `Quota #${q.quotaId}: ${q.label}`.slice(0, 200),
-      groupDescription: q.conditions.map((c) => `${c.questionKey}: ${c.text}`).join(" | "),
+      groupDescription: q.conditions
+        .map((c) => `${c.questionKey}: ${c.text}`)
+        .join(" | ")
+        .slice(0, 2000),
       totalQuota: q.remainingQuota,
       remainingQuota: q.remainingQuota,
       status: q.remainingQuota > 0 ? "active" : "filled"
     }));
 
-    const surveyName = buildSurveyName(remote);
+    const surveyName = buildSurveyName(remote).slice(0, 300);
     const brief = String(remote.projectBrief ?? "").trim();
 
     const updateDoc: Record<string, unknown> = {
@@ -717,7 +786,10 @@ export class GoWebSurveysSyncService {
       targetDevices: mapSupportedDevices(remote.projectSupportedDevice),
       targetIndustries,
       targetProfessions,
-      notes: brief ? `GoWebSurveys (${remote.studyType || "API"}): ${brief}` : "Imported from GoWebSurveys"
+      notes: (brief
+        ? `GoWebSurveys (${remote.studyType || "API"}): ${brief}`
+        : "Imported from GoWebSurveys"
+      ).slice(0, 16000)
     };
 
     if (targetAgeMin !== null) updateDoc.targetAgeMin = targetAgeMin;
@@ -725,8 +797,21 @@ export class GoWebSurveysSyncService {
 
     if (!existing) {
       updateDoc.surveyStatus = targetStatus;
-      const createdDoc = await PanelSurvey.create(updateDoc);
-      return { survey: createdDoc, isNew: true, entryUrl };
+      try {
+        const createdDoc = await PanelSurvey.create(updateDoc);
+        return { survey: createdDoc, isNew: true, entryUrl };
+      } catch (err: unknown) {
+        const code = (err as { code?: number })?.code;
+        if (code === 11000) {
+          const updatedDoc = await PanelSurvey.findOneAndUpdate(
+            { surveyCode },
+            { $set: updateDoc },
+            { new: true }
+          );
+          return { survey: updatedDoc, isNew: false, entryUrl };
+        }
+        throw err;
+      }
     }
 
     if (options.autoActivate || options.defaultStatus || targetStatus === "active") {
