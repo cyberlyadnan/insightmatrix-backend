@@ -8,6 +8,7 @@ import {
   recordRoutingEvent
 } from '../services/panel-survey-analytics.service';
 import { VendorSurveyAllocation } from '../models/VendorSurveyAllocation';
+import { providerStatusSyncService } from '../services/providers/provider-status-sync.service';
 import { toPanelSurveyDto, toPanelSurveyPublicDto } from '../utils/panel-survey.dto';
 
 export const listPanelSurveys = asyncHandler(async (req, res) => {
@@ -122,5 +123,28 @@ export const seedDemoPanelSurveys = asyncHandler(async (_req, res) => {
   sendResponse(res, {
     message: "Panel survey seed finished",
     data: result
+  });
+});
+
+/** Get latest provider active-status sync report */
+export const getProviderStatusSyncReport = asyncHandler(async (_req, res) => {
+  sendResponse(res, {
+    data: providerStatusSyncService.getLastReport()
+  });
+});
+
+/** Trigger active-status sync for both GoWebSurveys and SurveySherpa */
+export const postTriggerProviderStatusSync = asyncHandler(async (_req, res) => {
+  const report = await providerStatusSyncService.syncAllActiveProviders("manual");
+  const totalDeactivated =
+    report.goweb.pausedCount +
+    report.goweb.completedCount +
+    report.surveysherpa.pausedCount +
+    report.surveysherpa.completedCount;
+  sendResponse(res, {
+    message: `Provider sync checked ${
+      report.goweb.checkedActiveCount + report.surveysherpa.checkedActiveCount
+    } active survey(s) and deactivated ${totalDeactivated}`,
+    data: report
   });
 });

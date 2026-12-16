@@ -15,6 +15,7 @@ import {
   postGoWebSurveysProfileAnswers,
   postImportSelectedGoWebSurveys,
   postRegisterGoWebSurveysEntryLink,
+  postSyncActiveGoWebStatuses,
   postSyncAllGoWebSurveys
 } from "../controllers/gowebsurveys.controller";
 
@@ -37,5 +38,6 @@ router.post("/surveys/:id/import", importSingleGoWebSurvey);
 router.delete("/surveys/:id/import", deleteImportedGoWebSurvey);
 router.post("/import-selected", postImportSelectedGoWebSurveys);
 router.post("/sync", postSyncAllGoWebSurveys);
+router.post("/sync-status", postSyncActiveGoWebStatuses);
 
 export default router;

@@ -5,10 +5,12 @@ import {
   deletePanelSurvey,
   getPanelSurvey,
   getPanelSurveyAnalytics,
+  getProviderStatusSyncReport,
   getPublicPanelSurvey,
   listPanelSurveys,
   patchPanelSurveyStatus,
   postPanelSurveyRoutingEvent,
+  postTriggerProviderStatusSync,
   seedDemoPanelSurveys,
   updatePanelSurvey
 } from '../controllers/panel-survey.controller';
@@ -38,6 +40,8 @@ router.use(authenticate);
 router.use(authorize(ROLES.ADMIN, ROLES.SURVEY_MANAGER));
 
 router.get("/", validate(listPanelSurveysSchema), listPanelSurveys);
+router.get("/sync-status", getProviderStatusSyncReport);
+router.post("/sync-status", postTriggerProviderStatusSync);
 router.post("/seed", seedDemoPanelSurveys);
 router.post("/", validate(createPanelSurveySchema), createPanelSurvey);
 router.post("/batch-delete", validate(batchDeletePanelSurveysSchema), batchDeletePanelSurveys);

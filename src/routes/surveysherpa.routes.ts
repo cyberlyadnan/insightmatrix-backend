@@ -11,6 +11,7 @@ import {
   getSurveySherpaSurveyStats,
   importSingleSurvey,
   postSurveySherpaCredentials,
+  postSyncActiveSherpaStatuses,
   postSyncAllSurveys
 } from "../controllers/surveysherpa.controller";
 
@@ -29,5 +30,6 @@ router.get("/surveys/:id/stats", getSurveySherpaSurveyStats);
 router.post("/surveys/:id/import", importSingleSurvey);
 router.delete("/surveys/:id/import", deleteImportedSurvey);
 router.post("/sync", postSyncAllSurveys);
+router.post("/sync-status", postSyncActiveSherpaStatuses);
 
 export default router;

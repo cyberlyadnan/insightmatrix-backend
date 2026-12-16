@@ -3,6 +3,7 @@ import { sendResponse } from "../utils/ApiResponse";
 import { ApiError } from "../utils/ApiError";
 import { goWebSurveysService } from "../services/providers/gowebsurveys.service";
 import { goWebSurveysSyncService } from "../services/providers/gowebsurveys-sync.service";
+import { providerStatusSyncService } from "../services/providers/provider-status-sync.service";
 
 /**
  * Check GoWebSurveys connection status and credential validity
@@ -314,6 +315,22 @@ export const postSyncAllGoWebSurveys = asyncHandler(async (req, res) => {
   sendResponse(res, {
     statusCode: 200,
     message: `Sync complete: ${result.created} created, ${result.updated} updated, ${result.failed} failed`,
+    data: result
+  });
+});
+
+/**
+ * Check locally active GoWebSurveys studies and mark any closed/inactive remote ones inactive locally
+ */
+export const postSyncActiveGoWebStatuses = asyncHandler(async (_req, res) => {
+  const result = await providerStatusSyncService.syncActiveGoWebSurveys();
+  sendResponse(res, {
+    statusCode: 200,
+    message: result.error
+      ? `GoWeb status sync skipped safely: ${result.error}`
+      : `Checked ${result.checkedActiveCount} active GoWeb survey(s); deactivated ${
+          result.pausedCount + result.completedCount
+        }`,
     data: result
   });
 });

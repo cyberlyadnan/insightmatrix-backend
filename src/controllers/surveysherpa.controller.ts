@@ -3,6 +3,7 @@ import { sendResponse } from "../utils/ApiResponse";
 import { ApiError } from "../utils/ApiError";
 import { surveySherpaService } from "../services/providers/surveysherpa.service";
 import { surveySherpaSyncService } from "../services/providers/surveysherpa-sync.service";
+import { providerStatusSyncService } from "../services/providers/provider-status-sync.service";
 
 /**
  * Check connection status and API key validity
@@ -177,6 +178,22 @@ export const postSyncAllSurveys = asyncHandler(async (req, res) => {
   sendResponse(res, {
     statusCode: 200,
     message: `Sync complete: ${result.created} created, ${result.updated} updated, ${result.failed} failed`,
+    data: result
+  });
+});
+
+/**
+ * Check locally active SurveySherpa studies and mark any inactive/closed remote ones inactive locally
+ */
+export const postSyncActiveSherpaStatuses = asyncHandler(async (_req, res) => {
+  const result = await providerStatusSyncService.syncActiveSherpaSurveys();
+  sendResponse(res, {
+    statusCode: 200,
+    message: result.error
+      ? `SurveySherpa status sync skipped safely: ${result.error}`
+      : `Checked ${result.checkedActiveCount} active SurveySherpa survey(s); deactivated ${
+          result.pausedCount + result.completedCount
+        }`,
     data: result
   });
 });

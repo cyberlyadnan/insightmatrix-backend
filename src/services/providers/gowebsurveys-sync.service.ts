@@ -14,6 +14,7 @@ import type {
 } from "../../types/gowebsurveys.types";
 import { generatePublicSurveyName } from "../../utils/panel-survey-name";
 import { goWebSurveysService } from "./gowebsurveys.service";
+import { providerStatusSyncService } from "./provider-status-sync.service";
 
 export interface GoWebSyncOptions {
   autoActivate?: boolean;
@@ -215,6 +216,9 @@ export class GoWebSurveysSyncService {
       goWebSurveysService.getDefinitions().catch((): GoWebDefinitions => ({})),
       this.ensureGoWebSurveysCompany()
     ]);
+
+    // Opportunistically mark locally active GoWeb studies inactive if they dropped from the live feed
+    void providerStatusSyncService.syncActiveGoWebSurveys(remoteSurveys);
 
     const surveyIds = remoteSurveys.map((s) => String(s.surveyID)).filter(Boolean);
 

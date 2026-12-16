@@ -3,9 +3,11 @@ import app from './src/app';
 import { connectDatabase } from './src/database/mongo';
 import { env } from './src/config/env';
 import { logger } from './src/config/logger';
+import { providerStatusSyncService } from './src/services/providers/provider-status-sync.service';
 
 const startServer = async () => {
   await connectDatabase();
+  providerStatusSyncService.startScheduler();
 
   const server = http.createServer(app);
   server.listen(env.PORT, () => {
@@ -14,6 +16,7 @@ const startServer = async () => {
 
   const shutdown = () => {
     logger.info("Shutdown signal received. Closing server gracefully.");
+    providerStatusSyncService.stopScheduler();
     server.close(() => process.exit(0));
   };
 

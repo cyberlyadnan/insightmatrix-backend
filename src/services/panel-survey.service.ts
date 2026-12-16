@@ -361,6 +361,12 @@ export const panelSurveyService = {
   setStatus: async (id: string, surveyStatus: PanelSurveyStatus) => {
     const doc = await panelSurveyRepository.updateById(id, { surveyStatus });
     if (!doc) throw new ApiError(404, "Survey not found");
+    if (surveyStatus === "paused" || surveyStatus === "completed") {
+      await VendorSurveyAllocation.updateMany(
+        { panelSurveyId: doc._id, status: "active" },
+        { $set: { status: surveyStatus } }
+      );
+    }
     return doc;
   },
 

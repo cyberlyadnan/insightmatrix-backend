@@ -118,6 +118,7 @@ const panelSurveySchema = new mongoose.Schema(
 panelSurveySchema.index({ surveyName: "text", surveyCode: "text", externalSurveyId: "text" });
 panelSurveySchema.index({ createdAt: -1 });
 panelSurveySchema.index({ surveyStatus: 1, createdAt: -1 });
+panelSurveySchema.index({ surveyStatus: 1, providerId: 1 });
 panelSurveySchema.index({ providerId: 1, createdAt: -1 });
 panelSurveySchema.index({ targetCountries: 1 });
 

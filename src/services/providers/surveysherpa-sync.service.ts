@@ -9,6 +9,7 @@ import type {
   SurveySherpaSurveySummary
 } from "../../types/surveysherpa.types";
 import { generatePublicSurveyName } from "../../utils/panel-survey-name";
+import { providerStatusSyncService } from "./provider-status-sync.service";
 
 export interface SyncSurveysOptions {
   autoActivate?: boolean;
@@ -68,6 +69,9 @@ export class SurveySherpaSyncService {
       surveySherpaService.getDefinitions().catch(() => []),
       this.ensureSurveySherpaCompany()
     ]);
+
+    // Opportunistically mark locally active Sherpa studies inactive if they dropped from live surveys
+    void providerStatusSyncService.syncActiveSherpaSurveys(remoteSurveys);
 
     // Find all panel surveys already imported for SurveySherpa
     const existing = await PanelSurvey.find({
