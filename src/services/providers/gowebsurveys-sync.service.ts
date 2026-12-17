@@ -30,6 +30,7 @@ export interface GoWebSyncResult {
   updated: number;
   failed: number;
   errors: string[];
+  importedSurveyIds?: Record<string, string>;
 }
 
 export interface GoWebRemoteSurveyWithStatus extends GoWebSurveySummary {
@@ -236,14 +237,13 @@ export class GoWebSurveysSyncService {
       includeQuotas && surveyIds.length > 0
         ? goWebSurveysService.getQuotaStatus(surveyIds).catch(() => [])
         : Promise.resolve([]),
-      surveyIds.length > 0
-        ? PanelSurvey.find({
-            providerId,
-            externalSurveyId: { $in: surveyIds }
-          })
-            .select("_id externalSurveyId surveyStatus remainingQuota externalSurveyUrl")
-            .lean()
-        : Promise.resolve([])
+      PanelSurvey.find({
+        $or: [{ providerId }, { surveyCode: /^GWS-/i }]
+      })
+        .select(
+          "_id surveyName externalSurveyId surveyCode surveyStatus totalQuota remainingQuota externalSurveyUrl targetCountries targetLanguages incidenceRate estimatedLOI revenuePerComplete dynamicQuotaGroups notes"
+        )
+        .lean()
     ]);
 
     const quotaMap = new Map<string, GoWebSurveyQuotaInfo>();
@@ -251,19 +251,45 @@ export class GoWebSurveysSyncService {
       quotaMap.set(String(q.surveyID), q);
     }
 
-    const existingMap = new Map<
-      string,
-      { id: string; status: string; remainingQuota: number; externalSurveyUrl: string }
-    >();
+    type ExistingLocalGws = {
+      id: string;
+      surveyName: string;
+      status: string;
+      totalQuota: number;
+      remainingQuota: number;
+      externalSurveyUrl: string;
+      targetCountries: string[];
+      targetLanguages: string[];
+      incidenceRate: number;
+      estimatedLOI: number;
+      revenuePerComplete: number;
+      quotaCount: number;
+      notes: string;
+    };
+
+    const existingMap = new Map<string, ExistingLocalGws>();
     for (const doc of existing) {
-      if (doc.externalSurveyId) {
-        existingMap.set(doc.externalSurveyId, {
-          id: String(doc._id),
-          status: doc.surveyStatus,
-          remainingQuota: Number(doc.remainingQuota ?? 0),
-          externalSurveyUrl: String(doc.externalSurveyUrl ?? "")
-        });
-      }
+      const extId =
+        String(doc.externalSurveyId ?? "").trim() ||
+        String(doc.surveyCode ?? "")
+          .replace(/^GWS-/i, "")
+          .trim();
+      if (!extId) continue;
+      existingMap.set(extId, {
+        id: String(doc._id),
+        surveyName: String(doc.surveyName ?? `GoWebSurveys #${extId}`),
+        status: String(doc.surveyStatus ?? "active"),
+        totalQuota: Number(doc.totalQuota ?? 0) || 0,
+        remainingQuota: Number(doc.remainingQuota ?? 0) || 0,
+        externalSurveyUrl: String(doc.externalSurveyUrl ?? ""),
+        targetCountries: Array.isArray(doc.targetCountries) ? doc.targetCountries : [],
+        targetLanguages: Array.isArray(doc.targetLanguages) ? doc.targetLanguages : [],
+        incidenceRate: Number(doc.incidenceRate ?? 0) || 0,
+        estimatedLOI: Number(doc.estimatedLOI ?? 0) || 0,
+        revenuePerComplete: Number(doc.revenuePerComplete ?? 0) || 0,
+        quotaCount: Array.isArray(doc.dynamicQuotaGroups) ? doc.dynamicQuotaGroups.length : 0,
+        notes: String(doc.notes ?? "")
+      });
     }
 
     const countryNameMap = new Map<string, string>();
@@ -274,8 +300,10 @@ export class GoWebSurveysSyncService {
     }
 
     const countriesSet = new Map<string, string>();
+    const seenSurveyIds = new Set<string>();
     const surveys: GoWebRemoteSurveyWithStatus[] = remoteSurveys.map((s) => {
       const idStr = String(s.surveyID ?? "").trim();
+      if (idStr) seenSurveyIds.add(idStr);
       const surveyIDNum = Number(idStr) || 0;
       const quotaInfo = quotaMap.get(idStr);
       const parsedQuotas = parseQuotaCells(quotaInfo?.Quota);
@@ -310,6 +338,53 @@ export class GoWebSurveysSyncService {
         localExternalSurveyUrl: match?.externalSurveyUrl
       };
     });
+
+    // Keep all previously imported GoWebSurveys visible in the catalog list even if GoWeb's live feed rotates or omits them
+    for (const [extId, local] of existingMap.entries()) {
+      if (seenSurveyIds.has(extId)) continue;
+      const iso = String(local.targetCountries[0] ?? "").trim().toUpperCase();
+      if (iso) {
+        countriesSet.set(iso, countryNameMap.get(iso) ?? iso);
+      }
+      const studyTypeMatch = local.notes.match(/^GoWebSurveys\s+\(([^)]+)\):/i);
+      const briefText = local.notes.replace(/^GoWebSurveys\s+\([^)]*\):\s*/i, "");
+      const statusLabel =
+        local.status === "completed"
+          ? "Closed"
+          : local.status === "paused"
+            ? "Paused"
+            : local.status === "draft"
+              ? "Draft"
+              : "Running";
+
+      surveys.push({
+        surveyID: extId,
+        surveyCPI: local.revenuePerComplete,
+        surveyTargetCount: local.totalQuota,
+        LOI: local.estimatedLOI,
+        IR: local.incidenceRate,
+        countrieISOcode: iso || "US",
+        languageCountryCode: local.targetLanguages[0] ?? "",
+        studyType: studyTypeMatch?.[1] || "Imported",
+        projectBrief: briefText === "Imported from GoWebSurveys" ? "" : briefText,
+        surveyIDNum: Number(extId) || 0,
+        surveyName: local.surveyName,
+        cpiNum: local.revenuePerComplete,
+        loiNum: local.estimatedLOI,
+        irNum: local.incidenceRate,
+        targetCountNum: local.totalQuota,
+        remoteStatusCode:
+          local.status === "completed" ? "5" : local.status === "paused" ? "3" : "2",
+        remoteStatusLabel: statusLabel,
+        liveRemainingQuota: local.remainingQuota,
+        quotaCount: local.quotaCount,
+        isImported: true,
+        localSurveyId: local.id,
+        localStatus: local.status,
+        localRemainingQuota: local.remainingQuota,
+        localExternalSurveyUrl: local.externalSurveyUrl
+      });
+    }
 
     const countries = Array.from(countriesSet.entries())
       .map(([code, name]) => ({ code, name }))
@@ -619,6 +694,7 @@ export class GoWebSurveysSyncService {
     let updated = 0;
     let failed = 0;
     const errors: string[] = [];
+    const importedSurveyIds: Record<string, string> = {};
 
     const SYNC_CONCURRENCY = 8;
     let cursor = 0;
@@ -653,6 +729,10 @@ export class GoWebSurveysSyncService {
               quotaMap.get(idStr),
               options
             );
+            const savedId = (res.survey as { _id?: unknown; id?: string } | null)?._id;
+            if (savedId) {
+              importedSurveyIds[idStr] = String(savedId);
+            }
             if (res.isNew) created += 1;
             else updated += 1;
           } catch (err: unknown) {
@@ -671,7 +751,8 @@ export class GoWebSurveysSyncService {
       created,
       updated,
       failed,
-      errors
+      errors,
+      importedSurveyIds
     };
   }
 

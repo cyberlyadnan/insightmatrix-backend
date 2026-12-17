@@ -10,6 +10,7 @@ import {
   getSurveySherpaSurveyDetails,
   getSurveySherpaSurveyStats,
   importSingleSurvey,
+  postImportSelectedSherpaSurveys,
   postSurveySherpaCredentials,
   postSyncActiveSherpaStatuses,
   postSyncAllSurveys
@@ -29,6 +30,7 @@ router.get("/surveys/:id", getSurveySherpaSurveyDetails);
 router.get("/surveys/:id/stats", getSurveySherpaSurveyStats);
 router.post("/surveys/:id/import", importSingleSurvey);
 router.delete("/surveys/:id/import", deleteImportedSurvey);
+router.post("/import-selected", postImportSelectedSherpaSurveys);
 router.post("/sync", postSyncAllSurveys);
 router.post("/sync-status", postSyncActiveSherpaStatuses);
 

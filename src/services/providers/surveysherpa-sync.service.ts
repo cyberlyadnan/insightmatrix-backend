@@ -24,6 +24,7 @@ export interface SyncSurveysResult {
   updated: number;
   failed: number;
   errors: string[];
+  importedSurveyIds?: Record<string, string>;
 }
 
 export interface RemoteSurveyWithStatus extends SurveySherpaSurveySummary {
@@ -86,33 +87,65 @@ export class SurveySherpaSyncService {
     // Opportunistically mark locally active Sherpa studies inactive if they dropped from live surveys
     void providerStatusSyncService.syncActiveSherpaSurveys(remoteSurveys);
 
-    // Find all panel surveys already imported for SurveySherpa
+    // Find ALL locally imported SurveySherpa surveys (even if omitted from remote feed)
     const existing = await PanelSurvey.find({
-      providerId,
-      externalSurveyId: { $in: remoteSurveys.map((s) => String(s.survey_id)) }
+      $or: [{ providerId }, { surveyCode: /^SS-/i }]
     })
-      .select("_id externalSurveyId surveyStatus remainingQuota")
+      .select(
+        "_id surveyName externalSurveyId surveyCode surveyStatus totalQuota remainingQuota externalSurveyUrl targetLanguages incidenceRate estimatedLOI revenuePerComplete notes"
+      )
       .lean();
 
-    const existingMap = new Map<string, { id: string; status: string; remainingQuota: number }>();
+    type ExistingLocalSherpa = {
+      id: string;
+      surveyName: string;
+      status: string;
+      totalQuota: number;
+      remainingQuota: number;
+      externalSurveyUrl: string;
+      targetLanguages: string[];
+      incidenceRate: number;
+      estimatedLOI: number;
+      revenuePerComplete: number;
+      notes: string;
+    };
+
+    const existingMap = new Map<string, ExistingLocalSherpa>();
     for (const doc of existing) {
-      if (doc.externalSurveyId) {
-        existingMap.set(doc.externalSurveyId, {
-          id: String(doc._id),
-          status: doc.surveyStatus,
-          remainingQuota: doc.remainingQuota
-        });
-      }
+      const extId =
+        String(doc.externalSurveyId ?? "").trim() ||
+        String(doc.surveyCode ?? "")
+          .replace(/^SS-/i, "")
+          .trim();
+      if (!extId) continue;
+      existingMap.set(extId, {
+        id: String(doc._id),
+        surveyName: String(doc.surveyName ?? `SurveySherpa Study #${extId}`),
+        status: String(doc.surveyStatus ?? "active"),
+        totalQuota: Number(doc.totalQuota ?? 0) || 0,
+        remainingQuota: Number(doc.remainingQuota ?? 0) || 0,
+        externalSurveyUrl: String(doc.externalSurveyUrl ?? ""),
+        targetLanguages: Array.isArray(doc.targetLanguages) ? doc.targetLanguages : [],
+        incidenceRate: Number(doc.incidenceRate ?? 0) || 0,
+        estimatedLOI: Number(doc.estimatedLOI ?? 0) || 0,
+        revenuePerComplete: Number(doc.revenuePerComplete ?? 0) || 0,
+        notes: String(doc.notes ?? "")
+      });
     }
 
     const langNameMap = new Map<number, string>();
+    const langIdByLabel = new Map<string, number>();
     for (const l of languages) {
-      langNameMap.set(l.id, l.language || l.language_name || l.name || `Lang ${l.id}`);
+      const label = l.language || l.language_name || l.name || `Lang ${l.id}`;
+      langNameMap.set(l.id, label);
+      if (l.language) langIdByLabel.set(l.language.toLowerCase(), l.id);
     }
 
+    const seenSurveyIds = new Set<string>();
     const surveys: RemoteSurveyWithStatus[] = (remoteSurveys || []).map((s) => {
       const sAny = s as unknown as Record<string, unknown>;
       const survey_id = Number(s?.survey_id ?? sAny?.id) || 0;
+      if (survey_id > 0) seenSurveyIds.add(String(survey_id));
       const rawName = s?.survey_name ?? sAny?.name ?? sAny?.surveyName;
       const survey_name =
         rawName !== undefined && rawName !== null && String(rawName).trim() && isNaN(Number(rawName))
@@ -133,6 +166,29 @@ export class SurveySherpaSyncService {
         localRemainingQuota: match?.remainingQuota
       };
     });
+
+    for (const [extId, local] of existingMap.entries()) {
+      if (seenSurveyIds.has(extId)) continue;
+      const surveyIdNum = Number(extId) || 0;
+      const langStr = (local.targetLanguages[0] ?? "").toLowerCase();
+      const lang_id = langIdByLabel.get(langStr) ?? 1;
+      const desc = local.notes.replace(/^SurveySherpa:\s*/i, "");
+      surveys.push({
+        survey_id: surveyIdNum,
+        survey_name: local.surveyName,
+        description: desc === "Imported from SurveySherpa" ? "" : desc,
+        lang_id,
+        complete_required: local.remainingQuota || local.totalQuota,
+        loi: local.estimatedLOI,
+        ir: local.incidenceRate,
+        cpi: local.revenuePerComplete,
+        url: local.externalSurveyUrl,
+        isImported: true,
+        localSurveyId: local.id,
+        localStatus: local.status,
+        localRemainingQuota: local.remainingQuota
+      });
+    }
 
     return {
       surveys,
@@ -192,6 +248,7 @@ export class SurveySherpaSyncService {
     let updated = 0;
     let failed = 0;
     const errors: string[] = [];
+    const importedSurveyIds: Record<string, string> = {};
 
     const SYNC_CONCURRENCY = 6;
     let cursor = 0;
@@ -220,6 +277,10 @@ export class SurveySherpaSyncService {
             };
 
             const res = await this.upsertPanelSurvey(surveyToSave, providerId, options);
+            const savedId = (res.survey as { _id?: unknown } | null)?._id;
+            if (savedId) {
+              importedSurveyIds[String(item.survey_id)] = String(savedId);
+            }
             if (res.isNew) created++;
             else updated++;
           } catch (err: unknown) {
@@ -238,7 +299,95 @@ export class SurveySherpaSyncService {
       created,
       updated,
       failed,
-      errors
+      errors,
+      importedSurveyIds
+    };
+  }
+
+  /**
+   * Import only the explicitly selected SurveySherpa survey IDs
+   */
+  public async importSelectedSurveys(
+    surveyIds: Array<number | string>,
+    options: SyncSurveysOptions = {}
+  ): Promise<SyncSurveysResult> {
+    const cleanIds = Array.from(
+      new Set(
+        surveyIds
+          .map((id) => Number(id))
+          .filter((id) => Number.isFinite(id) && id > 0)
+      )
+    );
+    if (cleanIds.length === 0) {
+      return { totalRemote: 0, created: 0, updated: 0, failed: 0, errors: [], importedSurveyIds: {} };
+    }
+
+    const [providerId, remoteSurveys] = await Promise.all([
+      this.ensureSurveySherpaCompany(),
+      surveySherpaService.getAllSurveys().catch((): SurveySherpaSurveySummary[] => []),
+      surveySherpaService.getDefinitions().catch(() => [])
+    ]);
+
+    const remoteById = new Map<number, SurveySherpaSurveySummary>();
+    for (const s of remoteSurveys) {
+      const sAny = s as unknown as Record<string, unknown>;
+      const sid = Number(s?.survey_id ?? sAny?.id) || 0;
+      if (sid > 0) remoteById.set(sid, s);
+    }
+
+    let created = 0;
+    let updated = 0;
+    let failed = 0;
+    const errors: string[] = [];
+    const importedSurveyIds: Record<string, string> = {};
+
+    const SYNC_CONCURRENCY = 6;
+    let cursor = 0;
+    const workers = Array.from(
+      { length: Math.min(SYNC_CONCURRENCY, cleanIds.length) },
+      async () => {
+        while (cursor < cleanIds.length) {
+          const surveyId = cleanIds[cursor++];
+          try {
+            let details: SurveySherpaSurveyDetails | null = null;
+            if (options.syncQualifications !== false) {
+              try {
+                details = await surveySherpaService.getSurveyDetails(surveyId);
+              } catch {
+                // fallback to summary below
+              }
+            }
+            const summary = remoteById.get(surveyId);
+            const surveyToSave = details || (summary ? { ...summary, qualifications: [] } : null);
+            if (!surveyToSave) {
+              throw new Error(`SurveySherpa survey #${surveyId} was not found on remote server`);
+            }
+
+            const res = await this.upsertPanelSurvey(surveyToSave, providerId, options);
+            const savedId = (res.survey as { _id?: unknown } | null)?._id;
+            if (savedId) {
+              importedSurveyIds[String(surveyId)] = String(savedId);
+            }
+            if (res.isNew) created++;
+            else updated++;
+          } catch (err: unknown) {
+            failed++;
+            const msg = err instanceof Error ? err.message : String(err);
+            errors.push(`Survey ${surveyId}: ${msg}`);
+            logger.error(`Error importing SurveySherpa #${surveyId}: ${msg}`);
+          }
+        }
+      }
+    );
+    await Promise.all(workers);
+
+    return {
+      totalRemote: cleanIds.length,
+      created,
+      updated,
+      failed,
+      errors,
+      importedSurveyIds
     };
   }
 

@@ -164,6 +164,37 @@ export const deleteImportedSurvey = asyncHandler(async (req, res) => {
 });
 
 /**
+ * Trigger import of selected SurveySherpa survey IDs
+ */
+export const postImportSelectedSherpaSurveys = asyncHandler(async (req, res) => {
+  const { surveyIds, autoActivate, syncQualifications, defaultStatus, surveyAudience } =
+    req.body as {
+      surveyIds?: Array<number | string>;
+      autoActivate?: boolean;
+      syncQualifications?: boolean;
+      defaultStatus?: "draft" | "active" | "paused";
+      surveyAudience?: "public" | "internal" | "private";
+    };
+
+  if (!Array.isArray(surveyIds) || surveyIds.length === 0) {
+    throw new ApiError(400, "surveyIds array with at least one survey ID is required");
+  }
+
+  const result = await surveySherpaSyncService.importSelectedSurveys(surveyIds, {
+    autoActivate: autoActivate !== false,
+    syncQualifications: syncQualifications !== false,
+    defaultStatus,
+    surveyAudience: surveyAudience || "internal"
+  });
+
+  sendResponse(res, {
+    statusCode: 200,
+    message: `Imported selected surveys: ${result.created} created, ${result.updated} updated, ${result.failed} failed`,
+    data: result
+  });
+});
+
+/**
  * Trigger sync of all surveys from SurveySherpa
  */
 export const postSyncAllSurveys = asyncHandler(async (req, res) => {
