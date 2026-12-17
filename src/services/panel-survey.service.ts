@@ -36,9 +36,48 @@ type ListParams = {
   country?: string;
   surveyStatus?: PanelSurveyStatus;
   surveyAudience?: PanelSurveyAudience;
+  summary?: boolean | string;
   sortBy?: string;
   sortOrder?: "asc" | "desc";
 };
+
+let sourceProviderCache: {
+  sherpaIds: unknown[];
+  gowebIds: unknown[];
+  expiresAt: number;
+} | null = null;
+
+async function getSourceProviderIds(): Promise<{ sherpaIds: unknown[]; gowebIds: unknown[] }> {
+  if (sourceProviderCache && Date.now() < sourceProviderCache.expiresAt) {
+    return { sherpaIds: sourceProviderCache.sherpaIds, gowebIds: sourceProviderCache.gowebIds };
+  }
+  const [sherpaCompanies, gowebCompanies] = await Promise.all([
+    SurveyCompany.find({
+      $or: [
+        { companyCode: { $regex: /^SURVEYSHERPA$/i } },
+        { companyName: { $regex: /sherpa/i } }
+      ]
+    })
+      .select("_id")
+      .lean(),
+    SurveyCompany.find({
+      $or: [
+        { companyCode: { $regex: /^GOWEB$/i } },
+        { companyName: { $regex: /goweb/i } }
+      ]
+    })
+      .select("_id")
+      .lean()
+  ]);
+  const sherpaIds = sherpaCompanies.map((c) => c._id);
+  const gowebIds = gowebCompanies.map((c) => c._id);
+  sourceProviderCache = {
+    sherpaIds,
+    gowebIds,
+    expiresAt: Date.now() + 5 * 60 * 1000
+  };
+  return { sherpaIds, gowebIds };
+}
 
 function isMongoDuplicateKey(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { code?: number }).code === 11000;
@@ -188,26 +227,7 @@ export const panelSurveyService = {
     const andClauses: Record<string, unknown>[] = [];
 
     if (params.source === "sherpa" || params.source === "goweb" || params.source === "other") {
-      const [sherpaCompanies, gowebCompanies] = await Promise.all([
-        SurveyCompany.find({
-          $or: [
-            { companyCode: { $regex: /^SURVEYSHERPA$/i } },
-            { companyName: { $regex: /sherpa/i } }
-          ]
-        })
-          .select("_id")
-          .lean(),
-        SurveyCompany.find({
-          $or: [
-            { companyCode: { $regex: /^GOWEB$/i } },
-            { companyName: { $regex: /goweb/i } }
-          ]
-        })
-          .select("_id")
-          .lean()
-      ]);
-      const sherpaIds = sherpaCompanies.map((c) => c._id);
-      const gowebIds = gowebCompanies.map((c) => c._id);
+      const { sherpaIds, gowebIds } = await getSourceProviderIds();
 
       if (params.source === "sherpa") {
         andClauses.push({
@@ -254,8 +274,10 @@ export const panelSurveyService = {
     const order: 1 | -1 = params.sortOrder === "asc" ? 1 : -1;
     const sort = { [sortField]: order } as Record<string, 1 | -1>;
 
+    const summary = params.summary === true || params.summary === "true";
+
     const [items, total] = await Promise.all([
-      panelSurveyRepository.findPaged(filter, sort, (page - 1) * pageSize, pageSize),
+      panelSurveyRepository.findPaged(filter, sort, (page - 1) * pageSize, pageSize, { summary }),
       panelSurveyRepository.count(filter)
     ]);
 

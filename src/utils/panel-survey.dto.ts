@@ -139,7 +139,7 @@ export function toPanelSurveyDto(doc: {
   providerId: unknown;
   surveyStatus: PanelSurveyStatus;
   surveyAudience?: PanelSurveyAudience;
-  externalSurveyUrl: string;
+  externalSurveyUrl?: string;
   supplierProjectPid?: string;
   trackingParameterName?: string;
   participantQueryParam?: string;
@@ -190,7 +190,7 @@ export function toPanelSurveyDto(doc: {
     provider: providerSummary,
     surveyStatus: doc.surveyStatus,
     surveyAudience: (doc.surveyAudience as PanelSurveyAudience) ?? "public",
-    externalSurveyUrl: doc.externalSurveyUrl,
+    externalSurveyUrl: doc.externalSurveyUrl ?? "",
     supplierProjectPid: doc.supplierProjectPid ?? "",
     trackingParameterName: doc.trackingParameterName ?? "toid",
     participantQueryParam: doc.participantQueryParam ?? "toid",

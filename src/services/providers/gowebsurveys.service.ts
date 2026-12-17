@@ -37,6 +37,8 @@ export class GoWebSurveysService {
   private baseUrl: string;
   private definitionsCache: { data: GoWebDefinitions; expiresAt: number } | null = null;
   private profileQuestionsCache: { data: GoWebProfileQuestion[]; expiresAt: number } | null = null;
+  private activeSurveysCache: { data: GoWebSurveySummary[]; expiresAt: number } | null = null;
+  private activeSurveysInFlight: Promise<GoWebSurveySummary[]> | null = null;
 
   constructor(apiKey?: string, payloadId?: string, baseUrl?: string) {
     this.baseUrl = (baseUrl || env.GOWEB_API_BASE_URL || "https://api.gowebsurveys.com").replace(
@@ -55,6 +57,8 @@ export class GoWebSurveysService {
     }
     this.definitionsCache = null;
     this.profileQuestionsCache = null;
+    this.activeSurveysCache = null;
+    this.activeSurveysInFlight = null;
   }
 
   public getApiKey(): string {
@@ -253,12 +257,32 @@ export class GoWebSurveysService {
     return Array.isArray(res.qualificationAnswer) ? res.qualificationAnswer : [];
   }
 
-  public async getActiveSurveys(): Promise<GoWebSurveySummary[]> {
-    const res = await this.request<GoWebApiEnvelope & { surveys?: GoWebSurveySummary[] }>(
-      "/suppliers/v2/surveys",
-      { method: "GET", allowEmptyStatusZero: true }
-    );
-    return Array.isArray(res.surveys) ? res.surveys : [];
+  public async getActiveSurveys(forceRefresh = false): Promise<GoWebSurveySummary[]> {
+    if (!forceRefresh && this.activeSurveysCache && Date.now() < this.activeSurveysCache.expiresAt) {
+      return this.activeSurveysCache.data;
+    }
+    if (!forceRefresh && this.activeSurveysInFlight) {
+      return this.activeSurveysInFlight;
+    }
+
+    const req = (async () => {
+      const res = await this.request<GoWebApiEnvelope & { surveys?: GoWebSurveySummary[] }>(
+        "/suppliers/v2/surveys",
+        { method: "GET", allowEmptyStatusZero: true }
+      );
+      const list = Array.isArray(res.surveys) ? res.surveys : [];
+      this.activeSurveysCache = { data: list, expiresAt: Date.now() + 30_000 };
+      return list;
+    })();
+
+    this.activeSurveysInFlight = req;
+    try {
+      return await req;
+    } finally {
+      if (this.activeSurveysInFlight === req) {
+        this.activeSurveysInFlight = null;
+      }
+    }
   }
 
   public async getSurveyQualification(surveyId: number | string): Promise<GoWebSurveyTargeting> {

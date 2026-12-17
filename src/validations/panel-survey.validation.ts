@@ -68,6 +68,7 @@ export const listPanelSurveysSchema = Joi.object({
     country: Joi.string().trim().max(8),
     surveyStatus: Joi.string().valid(...PANEL_SURVEY_STATUSES),
     surveyAudience: Joi.string().valid(...PANEL_SURVEY_AUDIENCES),
+    summary: Joi.boolean(),
     sortBy: Joi.string().valid(
       "surveyName",
       "surveyCode",

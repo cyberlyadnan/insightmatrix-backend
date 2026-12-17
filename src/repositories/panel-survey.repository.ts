@@ -3,6 +3,12 @@ import { PanelSurvey } from '../models/PanelSurvey';
 
 export type PanelSurveyFilter = FilterQuery<typeof PanelSurvey>;
 
+const LIST_DEFAULT_PROJECTION =
+  "-notes -dynamicQuotaGroups -targetProfessions -targetIndustries -targetCompanySizes";
+
+const LIST_SUMMARY_PROJECTION =
+  "surveyName publicSurveyName surveyCode externalSurveyId supplierProjectPid providerId surveyStatus surveyAudience targetCountries incidenceRate estimatedLOI payoutToUser revenuePerComplete companyBillingAmount totalQuota remainingQuota createdAt";
+
 export const panelSurveyRepository = {
   create: async (payload: Record<string, unknown>) => {
     const doc = await PanelSurvey.create(payload);
@@ -32,10 +38,11 @@ export const panelSurveyRepository = {
     filter: PanelSurveyFilter,
     sort: Record<string, 1 | -1>,
     skip: number,
-    limit: number
+    limit: number,
+    options?: { summary?: boolean }
   ) =>
     PanelSurvey.find(filter)
-      .select("-notes")
+      .select(options?.summary ? LIST_SUMMARY_PROJECTION : LIST_DEFAULT_PROJECTION)
       .populate("providerId", "companyName companyCode")
       .sort(sort)
       .skip(skip)

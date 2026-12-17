@@ -457,7 +457,7 @@ class ProviderStatusSyncService {
     this.bootTimer = setTimeout(() => {
       this.bootTimer = null;
       void this.syncAllActiveProviders("scheduler");
-    }, 15_000);
+    }, 120_000);
     this.bootTimer.unref();
 
     this.timer = setInterval(() => {

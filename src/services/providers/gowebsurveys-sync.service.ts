@@ -163,10 +163,22 @@ function mapSupportedDevices(rawCode?: string): Array<"desktop" | "mobile" | "ta
 }
 
 export class GoWebSurveysSyncService {
+  private cachedProviderId: Types.ObjectId | null = null;
+
   /**
    * Ensure GoWebSurveys exists in SurveyCompany collection
    */
   public async ensureGoWebSurveysCompany(): Promise<Types.ObjectId> {
+    if (this.cachedProviderId) {
+      return this.cachedProviderId;
+    }
+    const existingCompany = await SurveyCompany.findOne({ companyCode: "GOWEB" })
+      .select("_id")
+      .lean();
+    if (existingCompany?._id) {
+      this.cachedProviderId = existingCompany._id;
+      return existingCompany._id;
+    }
     const company = await SurveyCompany.findOneAndUpdate(
       { companyCode: "GOWEB" },
       {
@@ -183,6 +195,7 @@ export class GoWebSurveysSyncService {
       },
       { upsert: true, new: true }
     );
+    this.cachedProviderId = company._id;
     return company._id;
   }
 
@@ -628,7 +641,7 @@ export class GoWebSurveysSyncService {
                 goWebSurveysService
                   .getSurveyQualification(idStr)
                   .catch((): GoWebSurveyTargeting => ({})),
-                new Promise<GoWebSurveyTargeting>((resolve) => setTimeout(() => resolve({}), 8_000))
+                new Promise<GoWebSurveyTargeting>((resolve) => setTimeout(() => resolve({}), 5_000))
               ]);
             }
 

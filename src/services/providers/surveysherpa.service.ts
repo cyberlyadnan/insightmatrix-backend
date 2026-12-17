@@ -13,6 +13,8 @@ export class SurveySherpaService {
   private accessKey: string;
   private baseUrl: string;
   private definitionsCache: { data: SurveySherpaLanguage[]; expiresAt: number } | null = null;
+  private surveysCache: { data: SurveySherpaSurveySummary[]; expiresAt: number } | null = null;
+  private surveysInFlight: Promise<SurveySherpaSurveySummary[]> | null = null;
 
   constructor(accessKey?: string, baseUrl?: string) {
     this.baseUrl = (baseUrl || env.SURVEYSHERPA_API_BASE_URL || "https://api.surveysherpa.com").replace(/\/$/, "");
@@ -23,6 +25,8 @@ export class SurveySherpaService {
     this.accessKey = accessKey;
     if (baseUrl) this.baseUrl = baseUrl.replace(/\/$/, "");
     this.definitionsCache = null;
+    this.surveysCache = null;
+    this.surveysInFlight = null;
   }
 
   public getAccessKey(): string {
@@ -48,7 +52,8 @@ export class SurveySherpaService {
       headers: {
         "Content-Type": "application/json",
         "access-key": this.accessKey
-      }
+      },
+      signal: AbortSignal.timeout(30_000)
     });
 
     if (!res.ok && res.status >= 500) {
@@ -152,17 +157,34 @@ export class SurveySherpaService {
     }
   }
 
-  public async getAllSurveys(): Promise<SurveySherpaSurveySummary[]> {
-    try {
-      const data = await this.request<SurveySherpaSurveySummary[]>("/api/supplier/getAllSurveys");
-      if (Array.isArray(data)) {
-        return data;
+  public async getAllSurveys(forceRefresh = false): Promise<SurveySherpaSurveySummary[]> {
+    if (!forceRefresh && this.surveysCache && Date.now() < this.surveysCache.expiresAt) {
+      return this.surveysCache.data;
+    }
+    if (!forceRefresh && this.surveysInFlight) {
+      return this.surveysInFlight;
+    }
+
+    const req = (async () => {
+      try {
+        const data = await this.request<SurveySherpaSurveySummary[]>("/api/supplier/getAllSurveys");
+        const list = Array.isArray(data) ? data : [];
+        this.surveysCache = { data: list, expiresAt: Date.now() + 25_000 };
+        return list;
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : "Failed to fetch surveys";
+        logger.error(`SurveySherpa getAllSurveys error: ${message}`);
+        throw new Error(`SurveySherpa Surveys Error: ${message}`);
       }
-      return [];
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : "Failed to fetch surveys";
-      logger.error(`SurveySherpa getAllSurveys error: ${message}`);
-      throw new Error(`SurveySherpa Surveys Error: ${message}`);
+    })();
+
+    this.surveysInFlight = req;
+    try {
+      return await req;
+    } finally {
+      if (this.surveysInFlight === req) {
+        this.surveysInFlight = null;
+      }
     }
   }
 

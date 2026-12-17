@@ -34,10 +34,22 @@ export interface RemoteSurveyWithStatus extends SurveySherpaSurveySummary {
 }
 
 export class SurveySherpaSyncService {
+  private cachedProviderId: Types.ObjectId | null = null;
+
   /**
    * Ensure SurveySherpa exists in SurveyCompany collection
    */
   public async ensureSurveySherpaCompany(): Promise<Types.ObjectId> {
+    if (this.cachedProviderId) {
+      return this.cachedProviderId;
+    }
+    const existingCompany = await SurveyCompany.findOne({ companyCode: "SURVEYSHERPA" })
+      .select("_id")
+      .lean();
+    if (existingCompany?._id) {
+      this.cachedProviderId = existingCompany._id;
+      return existingCompany._id;
+    }
     const company = await SurveyCompany.findOneAndUpdate(
       { companyCode: "SURVEYSHERPA" },
       {
@@ -54,6 +66,7 @@ export class SurveySherpaSyncService {
       },
       { upsert: true, new: true }
     );
+    this.cachedProviderId = company._id;
     return company._id;
   }
 
@@ -169,44 +182,56 @@ export class SurveySherpaSyncService {
    * Sync all surveys from SurveySherpa
    */
   public async syncAllSurveys(options: SyncSurveysOptions = {}): Promise<SyncSurveysResult> {
-    const providerId = await this.ensureSurveySherpaCompany();
-    const remoteSurveys = await surveySherpaService.getAllSurveys();
+    const [providerId, remoteSurveys] = await Promise.all([
+      this.ensureSurveySherpaCompany(),
+      surveySherpaService.getAllSurveys(),
+      surveySherpaService.getDefinitions().catch(() => [])
+    ]);
 
     let created = 0;
     let updated = 0;
     let failed = 0;
     const errors: string[] = [];
 
-    for (const item of remoteSurveys) {
-      try {
-        let details: SurveySherpaSurveyDetails | null = null;
-        if (options.syncQualifications) {
+    const SYNC_CONCURRENCY = 6;
+    let cursor = 0;
+    const workers = Array.from(
+      { length: Math.min(SYNC_CONCURRENCY, Math.max(1, remoteSurveys.length)) },
+      async () => {
+        while (cursor < remoteSurveys.length) {
+          const item = remoteSurveys[cursor++];
           try {
-            details = await surveySherpaService.getSurveyDetails(item.survey_id);
-          } catch (e) {
-            logger.warn(
-              `Could not fetch details for survey ${item.survey_id}: ${
-                e instanceof Error ? e.message : String(e)
-              }`
-            );
+            let details: SurveySherpaSurveyDetails | null = null;
+            if (options.syncQualifications) {
+              try {
+                details = await surveySherpaService.getSurveyDetails(item.survey_id);
+              } catch (e) {
+                logger.warn(
+                  `Could not fetch details for survey ${item.survey_id}: ${
+                    e instanceof Error ? e.message : String(e)
+                  }`
+                );
+              }
+            }
+
+            const surveyToSave = details || {
+              ...item,
+              qualifications: []
+            };
+
+            const res = await this.upsertPanelSurvey(surveyToSave, providerId, options);
+            if (res.isNew) created++;
+            else updated++;
+          } catch (err: unknown) {
+            failed++;
+            const msg = err instanceof Error ? err.message : String(err);
+            errors.push(`Survey ${item.survey_id}: ${msg}`);
+            logger.error(`Error syncing survey ${item.survey_id}: ${msg}`);
           }
         }
-
-        const surveyToSave = details || {
-          ...item,
-          qualifications: []
-        };
-
-        const res = await this.upsertPanelSurvey(surveyToSave, providerId, options);
-        if (res.isNew) created++;
-        else updated++;
-      } catch (err: unknown) {
-        failed++;
-        const msg = err instanceof Error ? err.message : String(err);
-        errors.push(`Survey ${item.survey_id}: ${msg}`);
-        logger.error(`Error syncing survey ${item.survey_id}: ${msg}`);
       }
-    }
+    );
+    await Promise.all(workers);
 
     return {
       totalRemote: remoteSurveys.length,

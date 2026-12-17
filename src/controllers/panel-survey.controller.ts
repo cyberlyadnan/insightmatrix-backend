@@ -12,8 +12,18 @@ import { providerStatusSyncService } from '../services/providers/provider-status
 import { toPanelSurveyDto, toPanelSurveyPublicDto } from '../utils/panel-survey.dto';
 
 export const listPanelSurveys = asyncHandler(async (req, res) => {
-  const result = await panelSurveyService.list(req.validatedQuery ?? req.query);
+  const queryParams = (req.validatedQuery ?? req.query) as Record<string, unknown>;
+  const summary = queryParams.summary === true || queryParams.summary === "true";
+  const result = await panelSurveyService.list(queryParams);
   const items = result.items.map((item) => toPanelSurveyDto(item));
+
+  if (summary) {
+    sendResponse(res, {
+      data: items,
+      meta: result.meta
+    });
+    return;
+  }
 
   const objectIds = result.items
     .map((item) => item._id)
