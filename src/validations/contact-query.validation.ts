@@ -6,7 +6,35 @@ export const submitContactQuerySchema = Joi.object({
     name: Joi.string().min(2).max(120).required(),
     email: Joi.string().email().required(),
     subject: Joi.string().valid(...CONTACT_QUERY_SUBJECTS).required(),
-    message: Joi.string().min(10).max(4000).required()
+    message: Joi.string().min(10).max(4000).required(),
+    websiteUrl: Joi.string().allow("").max(200).optional()
+  }).required(),
+  params: Joi.object({}).required(),
+  query: Joi.object({}).required()
+});
+
+export const submitFeasibilityQuerySchema = Joi.object({
+  body: Joi.object({
+    fullName: Joi.string().trim().min(2).max(140).required(),
+    companyName: Joi.string().trim().min(2).max(200).required(),
+    email: Joi.string().trim().email().required(),
+    phone: Joi.string().trim().max(50).allow("").optional(),
+    country: Joi.string().trim().min(2).max(120).required(),
+    role: Joi.string().trim().max(120).allow("").optional(),
+    servicesRequired: Joi.alternatives()
+      .try(Joi.array().items(Joi.string().trim().max(120)).max(20), Joi.string().allow(""))
+      .optional(),
+    projectTitle: Joi.string().trim().max(240).allow("").optional(),
+    targetCountries: Joi.string().trim().min(2).max(500).required(),
+    targetAudience: Joi.string().trim().min(2).max(1000).required(),
+    industry: Joi.string().trim().max(160).allow("").optional(),
+    sampleSize: Joi.string().trim().max(80).allow("").optional(),
+    loi: Joi.string().trim().max(80).allow("").optional(),
+    incidenceRate: Joi.string().trim().max(80).allow("").optional(),
+    expectedStartDate: Joi.string().trim().max(60).allow("").optional(),
+    expectedCompletionDate: Joi.string().trim().max(60).allow("").optional(),
+    additionalDetails: Joi.string().trim().min(5).max(8000).required(),
+    websiteUrl: Joi.string().allow("").max(200).optional()
   }).required(),
   params: Joi.object({}).required(),
   query: Joi.object({}).required()

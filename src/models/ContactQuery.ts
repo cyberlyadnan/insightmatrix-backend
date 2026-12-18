@@ -7,7 +7,8 @@ export const CONTACT_QUERY_SUBJECTS = [
   "Partnership",
   "Pricing",
   "Technical Integration",
-  "Research Services"
+  "Research Services",
+  "Project Feasibility"
 ] as const;
 
 export const CONTACT_QUERY_LABELS = [
@@ -33,7 +34,38 @@ const contactQuerySchema = new mongoose.Schema(
     starred: { type: Boolean, default: false, index: true },
     archived: { type: Boolean, default: false, index: true },
     labels: { type: [String], default: [], index: true },
-    source: { type: String, enum: ["contact_page"], default: "contact_page" },
+    source: {
+      type: String,
+      enum: ["contact_page", "feasibility_request"],
+      default: "contact_page"
+    },
+    feasibilityDetails: {
+      companyName: { type: String, trim: true, default: "" },
+      phone: { type: String, trim: true, default: "" },
+      country: { type: String, trim: true, default: "" },
+      role: { type: String, trim: true, default: "" },
+      servicesRequired: { type: [String], default: [] },
+      projectTitle: { type: String, trim: true, default: "" },
+      targetCountries: { type: String, trim: true, default: "" },
+      targetAudience: { type: String, trim: true, default: "" },
+      industry: { type: String, trim: true, default: "" },
+      sampleSize: { type: String, trim: true, default: "" },
+      loi: { type: String, trim: true, default: "" },
+      incidenceRate: { type: String, trim: true, default: "" },
+      expectedStartDate: { type: String, trim: true, default: "" },
+      expectedCompletionDate: { type: String, trim: true, default: "" },
+      attachments: {
+        type: [
+          {
+            fileName: { type: String, default: "" },
+            mimeType: { type: String, default: "" },
+            size: { type: Number, default: 0 },
+            url: { type: String, default: "" }
+          }
+        ],
+        default: []
+      }
+    },
     metadata: {
       ip: { type: String, default: null },
       userAgent: { type: String, default: null }

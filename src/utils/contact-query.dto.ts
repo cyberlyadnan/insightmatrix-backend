@@ -15,6 +15,7 @@ export function toContactQueryDto(item: unknown) {
     archived: Boolean(plain.archived),
     labels: Array.isArray(plain.labels) ? plain.labels : [],
     source: plain.source ?? "contact_page",
+    feasibilityDetails: plain.feasibilityDetails ?? null,
     createdAt: plain.createdAt,
     updatedAt: plain.updatedAt
   };
